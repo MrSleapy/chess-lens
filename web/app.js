@@ -615,7 +615,7 @@ $("meSel").onchange = () => {
 
 // ------------------------------------------------------------------ grab board from another app
 let capture = null; // { hwnd, title, exe, watchId, box }
-const autoRecap = { on: false, timer: null, busy: false, gen: 0, lastFen: null, lastBoard: null, lastChange: 0, lastRedetect: 0, retries: 0 };
+const autoRecap = { on: false, timer: null, busy: false, gen: 0, lastFen: null, lastBoard: null, lastChange: 0, lastRedetect: 0, retries: 0, cropFails: 0, lastWasCrop: false };
 const autoMoveState = { busy: false, lastFen: null, scheduledFen: null, timer: null, tickTimer: null };
 
 function updateAutoMoveUI(msg, kind) {
@@ -880,14 +880,17 @@ async function autoPollTick() {
     return;
   }
   if (status === "minimized") { autoRecap.retries = 0; scheduleAutoPoll(1500); return; }
-  if (status === "updated") { autoRecap.retries = 0; autoRecap.lastChange = performance.now(); scheduleAutoPoll(100); return; }
+  if (status === "moving") { autoRecap.lastChange = performance.now(); scheduleAutoPoll(35); return; } // piece mid-animation: re-check as soon as it lands
+  if (status === "updated") { autoRecap.retries = 0; autoRecap.cropFails = 0; autoRecap.lastChange = performance.now(); scheduleAutoPoll(60); return; }
+  if (status === "skipped" && autoRecap.lastWasCrop) autoRecap.cropFails = (autoRecap.cropFails || 0) + 1;
   if (status === "skipped") {
     if (autoRecap.retries < 3) { autoRecap.retries++; scheduleAutoPoll(80); return; }
     autoRecap.retries = 0; scheduleAutoPoll(250); return;
   }
   autoRecap.retries = 0;
-  const idle = performance.now() - autoRecap.lastChange > 15000;
-  scheduleAutoPoll(idle ? 200 : 100);
+  // polls are cheap now (board-only grab + 64x64 diff on the server), so stay snappy while a game is live
+  const quiet = performance.now() - autoRecap.lastChange;
+  scheduleAutoPoll(quiet > 30000 ? 180 : quiet > 8000 ? 90 : 50);
 }
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && autoRecap.on && !autoRecap.busy) scheduleAutoPoll(100);
@@ -918,7 +921,7 @@ $("winGrid").onclick = async e => {
   setAutoRecap(false);
   capture = { hwnd: +w.dataset.h, title: w.title, exe: (w.dataset.e || "").toLowerCase(),
     watchId: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, box: null };
-  autoRecap.lastFen = null; autoRecap.lastBoard = null; autoRecap.lastRedetect = 0;
+  autoRecap.lastFen = null; autoRecap.lastBoard = null; autoRecap.lastRedetect = 0; autoRecap.cropFails = 0;
   autoMoveState.lastFen = null;
   closeModals();
   updateAppBadge();
@@ -941,12 +944,14 @@ async function captureNow(opts = {}) {
   let objUrl = null;
   try {
     const boxParam = captureBoxParam();
-    const canCrop = isAuto && !!boxParam && !!capture.box;
+    // board-only grab is fastest, but if it keeps failing the board probably moved (scroll / layout change):
+    // fall back to the whole window so the board gets found again
+    const canCrop = isAuto && !!boxParam && !!capture.box && (autoRecap.cropFails || 0) < 3;
     const cropQs = canCrop ? `&crop=1&winsize=${capture.box.W},${capture.box.H}` : "";
     const qs = `hwnd=${capture.hwnd}&watch=${encodeURIComponent(capture.watchId)}${boxParam ? `&box=${encodeURIComponent(boxParam)}` : ""}${cropQs}${opts.retry ? "&retry=1" : ""}${isAuto ? "" : "&force=1"}&t=${Date.now()}`;
     const r = await fetch(`/api/windowshot?${qs}`);
     if (isAuto && opts.gen !== autoRecap.gen) return { status: "skipped" };
-    if (r.status === 204) return { status: "unchanged" };
+    if (r.status === 204) return { status: r.headers.get("X-Moving") === "1" ? "moving" : "unchanged" };
     if (!r.ok) {
       const j = await r.json().catch(() => ({}));
       const msg = j.error || "Capture failed";
@@ -954,6 +959,8 @@ async function captureNow(opts = {}) {
       throw new Error(msg);
     }
     const cropped = r.headers.get("X-Cropped") === "1";
+    autoRecap.lastWasCrop = cropped;
+    if (!cropped) autoRecap.cropFails = 0;
     const blob = await r.blob();
     if (isAuto && opts.gen !== autoRecap.gen) return { status: "skipped" };
     objUrl = URL.createObjectURL(blob);
@@ -990,6 +997,11 @@ async function captureNow(opts = {}) {
     });
     const bottom = res.flipped ? "b" : "w";
     let fen = null, finalBoard = board, turn = null;
+    // same pieces as last time (e.g. only a hover highlight changed): no need to ask the server
+    if (isAuto && autoRecap.lastFen && autoRecap.lastBoard && board.every((p, i) => p === autoRecap.lastBoard[i])) {
+      if (!cropped) capture.box = { W: img.naturalWidth, H: img.naturalHeight, box: res.box };
+      return { status: "unchanged" };
+    }
     if (isAuto && autoRecap.lastFen) {
       const mm = await api("/api/matchmove", { prevFen: autoRecap.lastFen, board, unsure }).catch(() => null);
       if (isAuto && opts.gen !== autoRecap.gen) return { status: "skipped" };

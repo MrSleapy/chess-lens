@@ -38,10 +38,11 @@ const Vision = (() => {
     for (let i = 0; i < M; i++) {
       for (const p of [i, (M - 1) * M + i, i * M, i * M + M - 1]) if (!mask[p] && !out[p]) { out[p] = 1; stack.push(p); }
     }
+    const visitOut = q => { if (!out[q] && !mask[q]) { out[q] = 1; stack.push(q); } };
     while (stack.length) {
       const p = stack.pop(), x = p % M, y = (p / M) | 0;
-      const nb = [x > 0 ? p - 1 : -1, x < M - 1 ? p + 1 : -1, y > 0 ? p - M : -1, y < M - 1 ? p + M : -1];
-      for (const q of nb) if (q >= 0 && !out[q] && !mask[q]) { out[q] = 1; stack.push(q); }
+      if (x > 0) visitOut(p - 1); if (x < M - 1) visitOut(p + 1);
+      if (y > 0) visitOut(p - M); if (y < M - 1) visitOut(p + M);
     }
     const sil = new Uint8Array(n);
     for (let i = 0; i < n; i++) sil[i] = out[i] ? 0 : 1;
@@ -51,11 +52,12 @@ const Vision = (() => {
     for (let i = 0; i < n; i++) {
       if (!sil[i] || comp[i] >= 0) continue;
       let size = 0; stack.push(i); comp[i] = id;
+      const visit = q => { if (sil[q] && comp[q] < 0) { comp[q] = id; stack.push(q); } };
       while (stack.length) {
         const p = stack.pop(); size++;
         const x = p % M, y = (p / M) | 0;
-        const nb = [x > 0 ? p - 1 : -1, x < M - 1 ? p + 1 : -1, y > 0 ? p - M : -1, y < M - 1 ? p + M : -1];
-        for (const q of nb) if (q >= 0 && sil[q] && comp[q] < 0) { comp[q] = id; stack.push(q); }
+        if (x > 0) visit(p - 1); if (x < M - 1) visit(p + 1);
+        if (y > 0) visit(p - M); if (y < M - 1) visit(p + M);
       }
       if (size > bestSize) { bestSize = size; best = id; }
       id++;
@@ -148,14 +150,17 @@ const Vision = (() => {
     const minS = Math.max(6, opt.minS || 7), maxS = Math.min(opt.maxS || len / 8, (len + 2) / 8);
     const K = opt.k || 6, step = opt.step || 0.25;
     const oMin = Math.max(-2, Math.floor(opt.oMin ?? -2)), oMax = Math.ceil(opt.oMax ?? len);
-    const v = p => { const i = Math.round(p); return Math.max(P[i - 1] || 0, P[i] || 0, P[i + 1] || 0); };
+    // D = P dilated by one pixel, precomputed once (this loop runs millions of times)
+    const n = P.length, D = new Float32Array(n);
+    for (let i = 0; i < n; i++) D[i] = Math.max(i > 0 ? P[i - 1] : 0, P[i], i + 1 < n ? P[i + 1] : 0);
+    const v = p => { const i = Math.round(p); return i >= 0 && i < n ? D[i] : i === -1 ? P[0] || 0 : i === n ? P[n - 1] || 0 : 0; };
     const res = [];
     for (let s = minS; s <= maxS; s += step) {
       let best = -1e9, bestO = 0;
       for (let o = oMin; o <= oMax && o + 8 * s <= len + 2; o++) {
         let lines = 0, mids = 0;
         for (let k = 1; k <= 7; k++) lines += v(o + k * s);
-        for (let k = 0; k < 8; k++) mids += P[Math.round(o + (k + 0.5) * s)] || 0;
+        for (let k = 0; k < 8; k++) { const i = Math.round(o + (k + 0.5) * s); mids += i >= 0 && i < n ? P[i] : 0; }
         const sc = lines / 7 - mids / 8 + 0.25 * (v(o) + v(o + 8 * s)) / 2;
         if (sc > best) { best = sc; bestO = o; }
       }
@@ -316,9 +321,11 @@ const Vision = (() => {
       const bg = medColor(ring);
       const mask = new Uint8Array(M * M);
       const E = 2; // ignore a thin border: slivers of the neighbouring square when the grid is a pixel off
+      const br = bg[0], bgG = bg[1], bb = bg[2];
       for (let y = E; y < M - E; y++) for (let x = E; x < M - E; x++) {
-        const i = y * M + x;
-        mask[i] = cdist([d[i * 4], d[i * 4 + 1], d[i * 4 + 2]], bg) > 40 ? 1 : 0;
+        const i = y * M + x, j = i * 4;
+        const dr = d[j] - br, dg = d[j + 1] - bgG, db = d[j + 2] - bb;
+        mask[i] = dr * dr + dg * dg + db * db > 1600 ? 1 : 0; // colour distance > 40, no per-pixel allocations
       }
       const sil = fillAndKeepLargest(mask);
       const desc = describe(sil, d);

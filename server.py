@@ -563,28 +563,32 @@ class Handler(SimpleHTTPRequestHandler):
         want_crop = q.get("crop", ["0"])[0] == "1"
         winsize_str = q.get("winsize", [""])[0]
         allow_print = (not watch) or force
+        hwnd = int(q.get("hwnd", ["0"])[0])
+        # arrows shown in screen-share mode are visible to screen grabs: capture around them
+        hider = overlay.OVERLAY.hidden_from_capture if overlay.OVERLAY.in_capture() else None
         try:
             img, win_size, cropped = extras.capture_window(
-                int(q.get("hwnd", ["0"])[0]), box=box, allow_print=allow_print, crop_box=True
+                hwnd, box=box, allow_print=allow_print, crop_box=True, crop=want_crop, overlay_hider=hider
             )
             if cropped and winsize_str:
                 try:
                     ew, eh = (int(v) for v in winsize_str.split(","))
                     if abs(win_size[0] - ew) > 4 or abs(win_size[1] - eh) > 4:
-                        img = extras.capture_window(int(q.get("hwnd", ["0"])[0]), box=None, allow_print=allow_print)
-                        cropped = False
+                        # window was resized: the saved box is stale, send the whole window to re-detect
+                        img, win_size, cropped = extras.capture_window(
+                            hwnd, box=None, allow_print=allow_print, crop_box=True, crop=False, overlay_hider=hider)
                 except Exception:
                     pass
-            if cropped and not want_crop:
-                img = extras.capture_window(int(q.get("hwnd", ["0"])[0]), box=box, allow_print=allow_print)
-                cropped = False
         except ValueError as e:
             return self.send_json({"error": str(e)}, 400)
         except Exception as e:  # noqa
             return self.send_json({"error": f"Capture failed: {e}"}, 500)
         if watch:
-            if not _watch_changed(watch, img, "" if cropped else box_str, force or retry, win_size=win_size, box_tag=box_str):
+            state = _watch_changed(watch, img, "" if cropped else box_str, force or retry, win_size=win_size, box_tag=box_str)
+            if state != "send":
                 self.send_response(204)
+                if state == "moving":
+                    self.send_header("X-Moving", "1")  # board is mid-animation: poll again soon
                 self.end_headers()
                 return
         thumb = q.get("thumb", ["0"])[0] == "1"
@@ -597,8 +601,9 @@ class Handler(SimpleHTTPRequestHandler):
             if cropped and img.size != (384, 384):
                 resample = getattr(Image, "Resampling", Image).BILINEAR
                 img = img.resize((384, 384), resample)
-            img.save(buf, "PNG", compress_level=1)
-            ctype = "image/png"
+            # localhost only: an uncompressed BMP encodes/decodes ~10x faster than PNG and is lossless
+            img.save(buf, "BMP")
+            ctype = "image/bmp"
         data = buf.getvalue()
         self.send_response(200)
         self.send_header("Content-Type", ctype)
@@ -610,11 +615,18 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 _WATCH_LOCK = threading.Lock()
-_WATCH_STATE = {}  # watch_id -> (win_size, box_key, 64x64 L thumb)
+_WATCH_STATE = {}  # watch_id -> [win_size, box_key, sent thumb, last polled thumb, moving streak]
+_MAX_MOVING = 5    # an always-animating board (3D games) is sent anyway after this many polls
+
+
+def _thumb_diff(a, b):
+    return sum(ImageChops.difference(a, b).histogram()[14:]) >= 12
 
 
 def _watch_changed(watch_id, img, box_str, force=False, win_size=None, box_tag=""):
-    """Fast board-region diff; returns False when the board looks unchanged."""
+    """Fast board-region diff. Returns "send" (new stable picture), "same" (nothing changed)
+    or "moving" (changed but still animating: wait for it to settle so we never read a
+    half-moved piece)."""
     w, h = img.size
     region = img
     box_key = box_tag
@@ -635,15 +647,21 @@ def _watch_changed(watch_id, img, box_str, force=False, win_size=None, box_tag="
     thumb = region.convert("L").resize((64, 64), resample)
     with _WATCH_LOCK:
         prev = _WATCH_STATE.get(watch_id)
-        changed = force or prev is None or prev[0] != size_key or prev[1] != box_key
-        if not changed:
-            hist = ImageChops.difference(thumb, prev[2]).histogram()
-            changed = sum(hist[14:]) >= 12
-        if changed:
-            _WATCH_STATE[watch_id] = (size_key, box_key, thumb)
+        if force or prev is None or prev[0] != size_key or prev[1] != box_key:
+            _WATCH_STATE[watch_id] = [size_key, box_key, thumb, thumb, 0]
             if len(_WATCH_STATE) > 16:
                 _WATCH_STATE.pop(next(iter(_WATCH_STATE)))
-        return changed
+            return "send"
+        last = prev[3]
+        prev[3] = thumb
+        if not _thumb_diff(thumb, prev[2]):
+            prev[4] = 0
+            return "same"
+        if _thumb_diff(thumb, last) and prev[4] < _MAX_MOVING:
+            prev[4] += 1
+            return "moving"
+        prev[2], prev[4] = thumb, 0
+        return "send"
 
 
 PIECE_VALUE = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9, chess.KING: 0}

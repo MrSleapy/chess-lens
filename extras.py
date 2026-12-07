@@ -1,4 +1,5 @@
 """Chess Lens helpers: opening book, game import (PGN / chess.com / lichess), window capture."""
+import contextlib
 import glob
 import io
 import json
@@ -364,8 +365,14 @@ if os.name == "nt":
         ]
         return all(_is_window_visible_at(hwnd, px, py) for px, py in pts)
 
-    def capture_window(hwnd, box=None, allow_print=True, crop_box=False):
-        """PIL image of a window's contents (or just the board sub-rect when crop_box=True during background watch)."""
+    def _not_black(img):
+        return max(hi for _, hi in img.getextrema()) >= 12  # DirectX games PrintWindow to black
+
+    def capture_window(hwnd, box=None, allow_print=True, crop_box=False, crop=True, overlay_hider=None):
+        """PIL image of a window's contents (or just the board sub-rect when crop_box=True during background watch).
+        With crop_box=True returns (img, window_size, cropped); crop=False keeps the whole window.
+        Background watch (allow_print=False) strictly uses BitBlt(SRCCOPY), which excludes WS_EX_LAYERED
+        overlays and never triggers PrintWindow white-screen flashes in Chrome/GPU apps."""
         from PIL import ImageGrab
         hwnd_val = int(hwnd)
         hwnd = wintypes.HWND(hwnd_val)
@@ -378,7 +385,7 @@ if os.name == "nt":
         w, h = r.right - r.left, r.bottom - r.top
         if w <= 0 or h <= 0:
             raise ValueError("Window has no size")
-        if crop_box and box and not allow_print:
+        if crop_box and crop and box and not allow_print:
             fx, fy, fw, fh = box
             x0 = max(0, min(w - 1, int(round(fx * w))))
             y0 = max(0, min(h - 1, int(round(fy * h))))
@@ -389,9 +396,9 @@ if os.name == "nt":
             img = _bitblt_screen(r.left, r.top, w, h)
         else:
             img = _print_window(hwnd, w, h)
-            lo, hi = zip(*img.getextrema())
-            if max(hi) < 12:  # some games (DirectX) print black: grab it from the screen instead
-                img = ImageGrab.grab(bbox=(r.left, r.top, r.right, r.bottom), all_screens=True)
+            if not _not_black(img):  # some games (DirectX) print black: grab it from the screen instead
+                with (overlay_hider() if overlay_hider else contextlib.nullcontext()):
+                    img = ImageGrab.grab(bbox=(r.left, r.top, r.right, r.bottom), all_screens=True)
         if crop_box:
             return img, (w, h), False
         return img
@@ -546,7 +553,7 @@ else:
     def list_windows():
         return []
 
-    def capture_window(hwnd, box=None, allow_print=True, crop_box=False):
+    def capture_window(hwnd, box=None, allow_print=True, crop_box=False, crop=True, overlay_hider=None):
         raise ValueError("Window capture is only supported on Windows")
 
     def click_move(hwnd, fx1, fy1, fx2, fy2, move_ms=150):

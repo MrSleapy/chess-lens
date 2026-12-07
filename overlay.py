@@ -4,9 +4,11 @@ Draws anti-aliased best-move arrows directly on top of the captured chess app
 window using a WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST window with
 WDA_EXCLUDEFROMCAPTURE so auto-recapture (BitBlt) never sees the overlay.
 """
+import contextlib
 import math
 import os
 import threading
+import time
 
 if os.name == "nt":
     import ctypes
@@ -134,7 +136,7 @@ if os.name == "nt":
         W, H = max(2, int(w) * scale), max(2, int(h) * scale)
         im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         if not arrows:
-            return im.resize((max(1, int(w)), max(1, int(h))), Image.Resampling.LANCZOS)
+            return im.reduce(scale)  # exact 2x box downsample: same anti-aliasing, far cheaper than LANCZOS
         dr = ImageDraw.Draw(im)
         sq_w, sq_h = W / 8.0, H / 8.0
         sq = min(sq_w, sq_h)
@@ -200,7 +202,7 @@ if os.name == "nt":
             # Round tail cap
             dr.ellipse([sx - hw, sy - hw, sx + hw, sy + hw], fill=fill)
 
-        return im.resize((max(1, int(w)), max(1, int(h))), Image.Resampling.LANCZOS)
+        return im.reduce(scale)  # exact 2x box downsample: same anti-aliasing, far cheaper than LANCZOS
 
 
     def _to_premultiplied_bgra(im):
@@ -248,6 +250,26 @@ if os.name == "nt":
 
         def hide(self):
             self.update(False)
+
+        def in_capture(self):
+            """True when arrows are on screen AND visible to screen capture (screen-share mode),
+            i.e. a screen grab of the board would contain our own arrows."""
+            return bool(self._hwnd and self._visible and self._applied_shareable)
+
+        @contextlib.contextmanager
+        def hidden_from_capture(self):
+            """Briefly exclude the overlay from capture (last resort for apps PrintWindow can't read)."""
+            hwnd = self._hwnd
+            if not hwnd:
+                yield
+                return
+            user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
+            try:
+                time.sleep(0.035)  # let DWM compose one frame without the overlay
+                yield
+            finally:
+                self._applied_shareable = None  # overlay thread restores the share setting
+                user32.PostMessageW(hwnd, WM_APP_SYNC, 0, 0)
 
         def shutdown(self):
             if self._hwnd:
@@ -397,6 +419,9 @@ else:
 
         def hide(self):
             pass
+
+        def in_capture(self):
+            return False
 
         def shutdown(self):
             pass

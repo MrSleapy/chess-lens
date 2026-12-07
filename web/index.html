@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chess Lens</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">♞</span> Chess Lens <span id="engineName" class="muted small"></span></div>
+  <div class="top-actions">
+    <button class="btn primary" id="btnLoad" title="Load / review a game: PGN, file, chess.com, lichess (Ctrl+O)">⤓ Load game</button>
+    <button class="btn" id="btnApp" title="Grab the board from an open app (browser, Roblox, ...)">🖥 From app</button>
+    <button class="btn hidden" id="btnRecap" title="Grab the board again from the same app (Ctrl+R)">⟳ Recapture</button>
+    <button class="btn icon hidden" id="btnRecapFix" title="Board read wrong? Check / fix the last grab (the fixed box is remembered for that app)">✎</button>
+    <button class="btn" id="btnShot" title="Read a position from a screenshot (or just press Ctrl+V)">📷 Screenshot</button>
+    <button class="btn" id="btnSetup" title="Set up any position by hand">✎ Set up</button>
+    <button class="btn" id="btnNew" title="Start position">↺ New</button>
+    <select id="meSel" class="me-sel" title="Which side are you? Used for board orientation, review and practice">
+      <option value="auto">I play: auto (bottom)</option><option value="w">I play: White</option><option value="b">I play: Black</option></select>
+    <button class="btn icon" id="btnSettings" title="Settings">⚙</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="board-area">
+    <div class="game-title" id="gameTitle"></div>
+    <div class="board-row">
+      <div class="evalbar" id="evalbar"><div class="evalbar-fill" id="evalFill"></div><span class="evalbar-label" id="evalLabel">0.0</span></div>
+      <div class="board-wrap" id="boardWrap">
+        <div class="board" id="board"></div>
+        <svg class="arrows" id="arrows" viewBox="0 0 8 8"></svg>
+        <div class="promo hidden" id="promo"></div>
+        <div class="banner hidden" id="banner"></div>
+      </div>
+    </div>
+    <div class="nav">
+      <button class="btn nav-btn" id="navStart" title="Start (Home)">⏮</button>
+      <button class="btn nav-btn" id="navPrev" title="Back (←)">◀</button>
+      <button class="btn nav-btn" id="navNext" title="Forward (→)">▶</button>
+      <button class="btn nav-btn" id="navEnd" title="End (End)">⏭</button>
+      <button class="btn nav-btn" id="navFlip" title="Flip board (F)">⇅</button>
+      <button class="btn nav-btn wide hidden" id="navTurn" title="Change who is to move in this position (T)">⇄ <span id="navTurnTxt">White</span> to move</button>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="card engine-card">
+      <div class="engine-head">
+        <label class="switch" title="Engine on/off (Space)"><input type="checkbox" id="engineOn" checked><span></span></label>
+        <div class="engine-eval" id="engineEval">–</div>
+        <div class="engine-meta">
+          <div id="engineDepth" class="muted">depth –</div>
+          <div id="engineNps" class="muted small"></div>
+        </div>
+        <div class="wdl" id="wdl" title="Win / Draw / Loss chances (White's view)"><i class="w"></i><i class="d"></i><i class="l"></i></div>
+      </div>
+      <div class="lines" id="lines"></div>
+    </div>
+
+    <div class="card coach hidden" id="coach"></div>
+
+    <div class="card moves-card">
+      <div class="moves-head">
+        <span>Moves</span>
+        <div class="moves-actions">
+          <button class="btn small" id="btnReview" title="Let Stockfish grade every move">★ Review game</button>
+          <button class="btn small" id="btnPlay" title="Play against Stockfish from this position">⚔ Play vs SF</button>
+          <button class="btn small" id="btnCopy" title="Copy FEN / PGN">⧉</button>
+        </div>
+      </div>
+      <div class="review-box hidden" id="reviewBox"></div>
+      <div class="branch hidden" id="branch">You're exploring your own line. <button class="btn small" id="btnBackToGame">↩ Back to game</button></div>
+      <div class="moves" id="moves"></div>
+    </div>
+
+    <div class="card automove-card" id="automoveCard">
+      <div class="am-head">
+        <label class="switch" title="Auto-move Stockfish's best move with your mouse"><input type="checkbox" id="amToggle"><span></span></label>
+        <b>Auto-move</b>
+        <span class="muted small am-status" id="amStatus">Off</span>
+      </div>
+      <div class="am-row">
+        <span class="muted small">Depth:</span>
+        <input type="number" class="am-num" id="amDepth" min="1" max="50" step="1" title="Stockfish depth required before auto-moving">
+        <span class="muted small">Delay:</span>
+        <input type="number" class="am-num" id="amMin" min="0" max="30" step="0.1" title="Minimum delay (seconds)">
+        <span class="muted small">–</span>
+        <input type="number" class="am-num" id="amMax" min="0" max="30" step="0.1" title="Maximum delay (seconds)">
+        <span class="muted small">s</span>
+        <span class="grow"></span>
+        <button class="btn small am-pre" data-min="0.1" data-max="0.5" title="0.1 – 0.5s">Fast</button>
+        <button class="btn small am-pre" data-min="0.5" data-max="2.0" title="0.5 – 2.0s">Normal</button>
+        <button class="btn small am-pre" data-min="1.0" data-max="4.0" title="1.0 – 4.0s">Slow</button>
+      </div>
+      <div class="am-row">
+        <label class="chk" title="Customize mouse movement speed (when off, uses a steady 150ms glide)"><input type="checkbox" id="amSpeedOn"><span class="muted small">Mouse speed</span></label>
+        <input type="range" class="am-range" id="amSpeed" min="60" max="700" step="10" title="Mouse movement time per click (ms)">
+        <span class="muted small am-speed-val" id="amSpeedVal"></span>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<!-- Load modal -->
+<div class="modal hidden" id="loadModal">
+  <div class="modal-box load-box">
+    <div class="modal-head"><h2>Load a game</h2><button class="btn icon close" data-close>✕</button></div>
+    <div class="tabs" id="loadTabs"><button data-t="paste" class="on">📋 Paste / file</button><button data-t="chesscom">♟ chess.com</button><button data-t="lichess">♞ lichess</button></div>
+    <div class="tab-pane" id="tabPaste">
+      <p class="muted small">Paste a full game (PGN), a move list like <code>1. e4 e5 2. Nf3</code>, UCI moves or a FEN. PGN files with many games work too.</p>
+      <textarea id="loadText" spellcheck="false" placeholder="[Event &quot;Live Chess&quot;]&#10;...&#10;1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ..."></textarea>
+      <div class="modal-foot">
+        <label class="btn ghost file-btn">📂 Open .pgn file<input type="file" id="pgnFile" accept=".pgn,.txt,.fen"></label>
+        <span class="grow"></span>
+        <button class="btn primary" id="loadGo">Load</button>
+      </div>
+    </div>
+    <div class="tab-pane hidden" id="tabOnline">
+      <div class="row-input"><input id="userIn" placeholder="username" spellcheck="false"><button class="btn primary" id="fetchGo">Get my games</button></div>
+      <p class="muted small" id="onlineHint">Shows your latest public games. Pick one to review it.</p>
+    </div>
+    <div class="games hidden" id="gameList"></div>
+    <label class="chk auto-rev"><input type="checkbox" id="autoReview"> Start game review automatically after loading a game</label>
+  </div>
+</div>
+
+<!-- App capture picker -->
+<div class="modal hidden" id="appModal">
+  <div class="modal-box wide-ish">
+    <div class="modal-head"><h2>Grab the board from an app</h2><button class="btn icon close" data-close>✕</button></div>
+    <p class="muted small">Pick the window that shows the chess board (browser, Roblox, …). It must not be minimized. Works best with a flat, top-down 2D board. Moves are tracked automatically (or press <b>⟳ Recapture</b> / <kbd>Ctrl</kbd>+<kbd>R</kbd> anytime).</p>
+    <div class="win-grid" id="winGrid"></div>
+    <div class="modal-foot"><button class="btn small ghost" id="winRefresh">↻ Refresh list</button><span class="grow"></span>
+      <span class="muted small">Side at the bottom = you (change with “I play” in the top bar)</span></div>
+  </div>
+</div>
+
+<!-- Position editor / screenshot reader -->
+<div class="modal hidden" id="editModal">
+  <div class="modal-box wide">
+    <div class="modal-head"><h2 id="editTitle">Read a screenshot</h2><button class="btn icon close" data-close>✕</button></div>
+    <div class="edit-grid">
+      <div class="shot-pane" id="shotPane">
+        <div class="drop" id="drop">
+          <div class="drop-inner">
+            <div class="big">📷</div>
+            <div><b>Press Ctrl+V</b> to paste a screenshot</div>
+            <div class="muted">or drop an image here / <label class="link">browse<input type="file" id="shotFile" accept="image/*"></label></div>
+            <div class="muted small">Tip: Win+Shift+S → snip the board → Ctrl+V here</div>
+          </div>
+        </div>
+        <div class="shot-view hidden" id="shotView">
+          <div class="shot-img-wrap" id="shotWrap">
+            <img id="shotImg" alt="">
+            <div class="crop" id="crop"><div class="crop-grid"></div><div class="handle" id="cropHandle"></div></div>
+          </div>
+          <div class="muted small shot-hint">Green box wrong? Drag it / its corner to fit the 8×8 squares. <span id="shotHintApp"></span> <button class="btn small ghost" id="shotNew">Use another image</button></div>
+        </div>
+      </div>
+      <div class="editor-pane">
+        <div class="palette" id="palette"></div>
+        <div class="ed-board-wrap"><div class="board ed-board" id="edBoard"></div></div>
+        <div class="muted small center">Click a piece above, then click squares. Right-click a square to clear it.</div>
+      </div>
+      <div class="edit-side">
+        <div class="field">
+          <div class="label">Side to move</div>
+          <div class="seg" id="edTurn"><button data-v="w" class="on">White</button><button data-v="b">Black</button></div>
+          <div class="muted small" id="turnHint"></div>
+        </div>
+        <div class="field">
+          <div class="label">Board seen from</div>
+          <div class="seg" id="edView"><button data-v="w" class="on">White</button><button data-v="b">Black</button></div>
+        </div>
+        <div class="field">
+          <div class="label">Castling</div>
+          <label class="chk"><input type="checkbox" id="cK"> White O-O</label>
+          <label class="chk"><input type="checkbox" id="cQ"> White O-O-O</label>
+          <label class="chk"><input type="checkbox" id="ck"> Black O-O</label>
+          <label class="chk"><input type="checkbox" id="cq"> Black O-O-O</label>
+        </div>
+        <div class="field row">
+          <button class="btn small" id="edClear">Clear</button>
+          <button class="btn small" id="edStart">Start pos</button>
+          <button class="btn small" id="edCurrent">Current</button>
+        </div>
+        <div class="problem hidden" id="edProblem"></div>
+        <div class="grow"></div>
+        <div class="muted small" id="learnInfo"></div>
+        <button class="btn primary big-btn" id="edGo">Analyze ▶</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Settings drawer -->
+<div class="drawer hidden" id="settings">
+  <div class="drawer-box">
+    <div class="modal-head"><h2>Settings</h2><button class="btn icon close" data-close>✕</button></div>
+    <div class="set-group">
+      <h3>Engine</h3>
+      <div class="set"><div><b>Search depth</b><div class="muted small">Higher = stronger but slower. 20–26 is a sweet spot.</div></div>
+        <div class="set-ctl"><input type="range" id="sDepth" min="8" max="50"><span class="val" id="sDepthVal"></span></div></div>
+      <div class="set"><div><b>Infinite analysis</b><div class="muted small">Keep thinking until you move on.</div></div>
+        <label class="switch"><input type="checkbox" id="sInfinite"><span></span></label></div>
+      <div class="set"><div><b>Lines shown</b><div class="muted small">How many top moves to show (MultiPV).</div></div>
+        <div class="set-ctl"><input type="range" id="sLines" min="1" max="5"><span class="val" id="sLinesVal"></span></div></div>
+      <div class="set"><div><b>CPU threads</b><div class="muted small" id="sThreadsHint"></div></div>
+        <div class="set-ctl"><input type="range" id="sThreads" min="1" max="16"><span class="val" id="sThreadsVal"></span></div></div>
+      <div class="set"><div><b>Hash memory</b><div class="muted small">Engine memory. 256–1024 MB is plenty.</div></div>
+        <select id="sHash"><option>64</option><option>128</option><option>256</option><option>512</option><option>1024</option><option>2048</option><option>4096</option></select></div>
+      <div class="set"><div><b>Auto-analyze</b><div class="muted small">Start thinking whenever the position changes.</div></div>
+        <label class="switch"><input type="checkbox" id="sAuto"><span></span></label></div>
+    </div>
+    <div class="set-group">
+      <h3>Display</h3>
+      <div class="set"><div><b>Best-move arrows</b></div><label class="switch"><input type="checkbox" id="sArrows"><span></span></label></div>
+      <div class="set"><div><b>Eval bar</b></div><label class="switch"><input type="checkbox" id="sBar"><span></span></label></div>
+      <div class="set"><div><b>Board theme</b></div>
+        <select id="sTheme"><option value="green">Green</option><option value="brown">Brown</option><option value="blue">Blue</option><option value="gray">Slate</option><option value="purple">Purple</option></select></div>
+      <div class="set"><div><b>Move sounds</b></div><label class="switch"><input type="checkbox" id="sSound"><span></span></label></div>
+    </div>
+    <div class="set-group">
+      <h3>Game review &amp; play</h3>
+      <div class="set"><div><b>Review depth</b><div class="muted small">Depth used to grade each move.</div></div>
+        <div class="set-ctl"><input type="range" id="sRevDepth" min="8" max="24"><span class="val" id="sRevDepthVal"></span></div></div>
+      <div class="set"><div><b>Stockfish strength (play)</b><div class="muted small">Elo when you play against it.</div></div>
+        <div class="set-ctl"><input type="range" id="sElo" min="1320" max="3200" step="20"><span class="val" id="sEloVal"></span></div></div>
+      <div class="set"><div><b>Hide eval while playing</b><div class="muted small">No peeking!</div></div><label class="switch"><input type="checkbox" id="sHideEval"><span></span></label></div>
+    </div>
+    <div class="set-group">
+      <h3>Screenshot reader</h3>
+      <div class="set"><div><b>Learned piece samples</b><div class="muted small">Every position you confirm teaches the reader your piece style.</div></div>
+        <div class="set-ctl"><span id="sLearned" class="val"></span><button class="btn small" id="sForget">Forget</button></div></div>
+      <div class="set"><div><b>Auto-recapture from app</b><div class="muted small">Automatically update the board when moves happen in the selected app window.</div></div>
+        <label class="switch"><input type="checkbox" id="sAutoRecap"><span></span></label></div>
+    </div>
+    <div class="muted small kb">Shortcuts: ← → Home End move · F flip · Space engine on/off · Ctrl+V paste screenshot/moves · Ctrl+O load · Esc close</div>
+  </div>
+</div>
+
+<!-- Play popover -->
+<div class="modal hidden" id="playModal">
+  <div class="modal-box narrow">
+    <div class="modal-head"><h2>Play vs Stockfish</h2><button class="btn icon close" data-close>✕</button></div>
+    <p class="muted">From the current position. Strength:</p>
+    <div class="set-ctl full"><input type="range" id="pElo" min="1320" max="3200" step="20"><span class="val" id="pEloVal"></span></div>
+    <p class="muted">You play:</p>
+    <div class="seg big" id="pColor"><button data-v="w" class="on">White</button><button data-v="b">Black</button></div>
+    <div class="modal-foot"><span class="grow"></span><button class="btn primary" id="pGo">Start ⚔</button></div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script src="vision.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

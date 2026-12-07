@@ -316,7 +316,7 @@ const engineHidden = () => !$("engineOn").checked || (S.play && SET.hideEval) ||
 function scheduleAnalysis() {
   clearTimeout(anaTimer);
   if (es) { es.close(); es = null; }
-  S.lines = []; drawArrows();
+  S.lines = []; S.lastDepth = { depth: 0, done: false }; drawArrows();
   const card = document.querySelector(".engine-card");
   card.classList.toggle("engine-off", engineHidden());
   if (engineHidden()) {
@@ -367,6 +367,8 @@ function startAnalysis() {
       $("engineEval").classList.remove("thinking");
       if (d.lines && d.lines.length) {
         $("engineDepth").textContent = `depth ${d.depth} ✓`;
+        S.lastDepth = { depth: d.depth || (S.lastDepth && S.lastDepth.depth) || 0, done: true };
+        syncOverlay();
         maybeAutoMove(d, fen);
       }
     }
@@ -428,7 +430,9 @@ function updateEngine(d, fen) {
   } else {
     chip.classList.add("hidden");
   }
-  $("engineDepth").textContent = `depth ${d.depth ?? top.depth}${SET.infinite ? " · ∞" : "/" + SET.depth}`;
+  const curD = d.depth ?? top.depth ?? 0;
+  S.lastDepth = { depth: curD, done: false };
+  $("engineDepth").textContent = `depth ${curD}${SET.infinite ? " · ∞" : "/" + SET.depth}`;
   $("engineNps").textContent = d.nps ? `· ${(d.nps / 1e6).toFixed(1)}M n/s` : "";
   setBar(winWhite(sc, fenTurn(fen)), sc.mate !== undefined ? fmtScore(sc) : Math.abs(sc.cp / 100).toFixed(1));
   if (top.wdl) {
@@ -704,11 +708,14 @@ function syncOverlay() {
       arrows.push({ c1: i1 % 8, r1: (i1 / 8) | 0, c2: i2 % 8, r2: (i2 / 8) | 0, rank });
     });
     const ev = S.lastEval || { win: 50, label: "0.0" };
+    const dp = S.lastDepth || { depth: 0, done: false };
     const evalbar = {
       enabled: !!SET.ovBar,
       win: Math.round(ev.win * 10) / 10,
       label: ev.label,
       flipped: S.flipped,
+      depth: dp.depth,
+      depthDone: !!dp.done,
       anchor: SET.ovBarAnchor,
       x: SET.ovBarX,
       y: SET.ovBarY,

@@ -242,36 +242,44 @@ if os.name == "nt":
         _BAR_FONT_CACHE[px] = f
         return f
 
-    def render_evalbar_image(w, h, win_pct, label, flipped=False):
-        """Render a crisp 2x supersampled chess.com-style vertical eval bar."""
+    def render_evalbar_image(w, h, win_pct, label, flipped=False, depth=0, depth_done=False):
+        """Render a crisp 2x supersampled chess.com-style vertical eval bar + depth pill below it."""
         scale = 2
-        W, H = max(24, int(w) * scale), max(60, int(h) * scale)
+        bw = max(18, int(w))
+        cw = max(bw, 40)
+        pill_h = 22
+        gap = 4
+        bh = max(60, int(h))
+        ch = bh + gap + pill_h
+
+        W, H = cw * scale, ch * scale
+        BW, BH = bw * scale, bh * scale
+        bx0 = (W - BW) // 2
         im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         dr = ImageDraw.Draw(im)
-        rad = max(6, int(W * 0.24))
-        pad = 2  # outer 1px border headroom
+        rad = max(6, int(BW * 0.24))
+        pad = 2
 
-        # Build rounded mask so white/dark fills clip cleanly to rounded corners
-        mask = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(mask).rounded_rectangle([pad, pad, W - pad - 1, H - pad - 1], radius=rad, fill=255)
+        # Build rounded mask for the vertical bar
+        mask = Image.new("L", (BW, BH), 0)
+        ImageDraw.Draw(mask).rounded_rectangle([pad, pad, BW - pad - 1, BH - pad - 1], radius=rad, fill=255)
 
-        fill_im = Image.new("RGBA", (W, H), (56, 53, 49, 242))
+        fill_im = Image.new("RGBA", (BW, BH), (56, 53, 49, 242))
         fdr = ImageDraw.Draw(fill_im)
         pct = max(0.0, min(100.0, float(win_pct)))
-        inner_h = H - 2 * pad
+        inner_h = BH - 2 * pad
         white_h = int(round(inner_h * pct / 100.0))
         if white_h > 0:
             if flipped:
-                fdr.rectangle([pad, pad, W - pad - 1, pad + white_h], fill=(242, 242, 242, 248))
+                fdr.rectangle([pad, pad, BW - pad - 1, pad + white_h], fill=(242, 242, 242, 248))
             else:
-                fdr.rectangle([pad, H - pad - white_h, W - pad - 1, H - pad - 1], fill=(242, 242, 242, 248))
+                fdr.rectangle([pad, BH - pad - white_h, BW - pad - 1, BH - pad - 1], fill=(242, 242, 242, 248))
         # Subtle 50% equal center tick
-        mid_y = H // 2
-        fdr.line([(pad + 4, mid_y), (W - pad - 5, mid_y)], fill=(130, 128, 125, 145), width=2)
+        mid_y = BH // 2
+        fdr.line([(pad + 4, mid_y), (BW - pad - 5, mid_y)], fill=(130, 128, 125, 145), width=2)
 
-        im.paste(fill_im, (0, 0), mask)
-        # Crisp outer border
-        dr.rounded_rectangle([pad, pad, W - pad - 1, H - pad - 1], radius=rad, outline=(20, 19, 24, 225), width=2)
+        im.paste(fill_im, (bx0, 0), mask)
+        dr.rounded_rectangle([bx0 + pad, pad, bx0 + BW - pad - 1, BH - pad - 1], radius=rad, outline=(20, 19, 24, 225), width=2)
 
         # Score label on the winning side's end
         txt = str(label or "")
@@ -279,13 +287,27 @@ if os.name == "nt":
             white_better = pct >= 50.0
             at_top = (white_better == bool(flipped))
             txt_col = (34, 34, 34, 255) if white_better else (244, 244, 244, 255)
-            fsize = max(14, int(W * (0.34 if len(txt) <= 3 else 0.27)))
+            fsize = max(14, int(BW * (0.34 if len(txt) <= 3 else 0.27)))
             font = _bar_font(fsize)
             bbox = dr.textbbox((0, 0), txt, font=font)
             tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-            tx = (W - tw) / 2.0 - bbox[0]
-            ty = (pad + 10 - bbox[1]) if at_top else (H - pad - 10 - th - bbox[1])
+            tx = bx0 + (BW - tw) / 2.0 - bbox[0]
+            ty = (pad + 10 - bbox[1]) if at_top else (BH - pad - 10 - th - bbox[1])
             dr.text((tx, ty), txt, fill=txt_col, font=font)
+
+        # Depth badge pill right below the eval bar
+        py0 = BH + gap * scale
+        py1 = H - pad - 1
+        d_txt = f"d{int(depth)}" if depth and int(depth) > 0 else "d–"
+        border_col = (63, 214, 102, 215) if depth_done else (74, 70, 88, 220)
+        d_col = (128, 242, 154, 255) if depth_done else (232, 231, 240, 255)
+        dr.rounded_rectangle([pad, py0, W - pad - 1, py1], radius=10, fill=(24, 23, 30, 238), outline=border_col, width=2)
+        dfont = _bar_font(22)
+        db = dr.textbbox((0, 0), d_txt, font=dfont)
+        dtw, dth = db[2] - db[0], db[3] - db[1]
+        dtx = (W - dtw) / 2.0 - db[0]
+        dty = py0 + ((py1 - py0) - dth) / 2.0 - db[1]
+        dr.text((dtx, dty), d_txt, fill=d_col, font=dfont)
 
         return im.reduce(scale)
 
@@ -472,24 +494,28 @@ if os.name == "nt":
                 ex = ml + off_x
                 ey = mt + int(round((mh - eh) * y_pct / 100.0))
 
-            ex = max(ml, min(mr - ew, ex))
-            ey = max(mt, min(mb - eh, ey))
-            rect = (ex, ey, ew, eh)
+            cw = max(ew, 40)
+            ch = eh + 26
+            ex = max(ml, min(mr - cw, ex - (cw - ew) // 2))
+            ey = max(mt, min(mb - ch, ey))
+            rect = (ex, ey, cw, ch)
             win_pct = round(float(eb.get("win", 50.0)), 1)
             label = str(eb.get("label", "0.0"))
             flipped = bool(eb.get("flipped", False))
-            bar_key = (ew, eh, win_pct, label, flipped)
+            depth = int(eb.get("depth", 0) or 0)
+            depth_done = bool(eb.get("depthDone", False))
+            bar_key = (ew, eh, win_pct, label, flipped, depth, depth_done)
             if bar_key != self._bar_rendered_key:
-                im = render_evalbar_image(ew, eh, win_pct, label, flipped)
-                self._blit(ex, ey, ew, eh, im, target_hwnd=self._bar_hwnd)
+                im = render_evalbar_image(ew, eh, win_pct, label, flipped, depth=depth, depth_done=depth_done)
+                self._blit(ex, ey, cw, ch, im, target_hwnd=self._bar_hwnd)
                 self._bar_rendered_key = bar_key
                 self._bar_last_rect = rect
             elif rect != self._bar_last_rect:
-                user32.SetWindowPos(self._bar_hwnd, HWND_TOPMOST, ex, ey, ew, eh, SWP_NOACTIVATE)
+                user32.SetWindowPos(self._bar_hwnd, HWND_TOPMOST, ex, ey, cw, ch, SWP_NOACTIVATE)
                 self._bar_last_rect = rect
             if not self._bar_visible:
                 user32.ShowWindow(self._bar_hwnd, SW_SHOWNOACTIVATE)
-                user32.SetWindowPos(self._bar_hwnd, HWND_TOPMOST, ex, ey, ew, eh, SWP_NOACTIVATE | SWP_SHOWWINDOW)
+                user32.SetWindowPos(self._bar_hwnd, HWND_TOPMOST, ex, ey, cw, ch, SWP_NOACTIVATE | SWP_SHOWWINDOW)
                 self._bar_visible = True
 
         def _sync(self):

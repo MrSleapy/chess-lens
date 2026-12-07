@@ -12,7 +12,7 @@ async function api(path, body) {
 }
 
 // ------------------------------------------------------------------ settings
-const DEFAULTS = { depth: 22, infinite: false, lines: 3, threads: 0, hash: 256, auto: true, arrows: true, bar: true,
+const DEFAULTS = { depth: 22, infinite: false, lines: 3, threads: 0, hash: 256, auto: true, useBook: true, arrows: true, bar: true,
   theme: "green", sound: true, revDepth: 14, elo: 1800, hideEval: true, me: "auto", autoReview: true, autoRecap: true, overlay: false, overlayShare: false, ovBar: true, ovBarAnchor: "screen_left", ovBarX: 14, ovBarY: 50, ovBarH: 70, ovBarW: 28, autoMove: false, amDepth: 12, amMin: 0.4, amMax: 1.5, amSpeedOn: false, amSpeed: 250, user: "", site: "chesscom" };
 let SET = { ...DEFAULTS };
 try { Object.assign(SET, JSON.parse(localStorage.getItem("chesslens_settings") || "{}")); } catch { }
@@ -356,7 +356,7 @@ function scheduleAnalysis() {
 function startAnalysis() {
   const fen = curFen();
   const depth = SET.infinite ? 0 : SET.depth;
-  es = new EventSource(`/api/analyze?fen=${encodeURIComponent(fen)}&depth=${depth}&multipv=${SET.lines}`);
+  es = new EventSource(`/api/analyze?fen=${encodeURIComponent(fen)}&depth=${depth}&multipv=${SET.lines}&book=${SET.useBook ? 1 : 0}`);
   const mine = es;
   es.onmessage = ev => {
     if (mine !== es || fen !== curFen()) { mine.close(); return; }
@@ -416,15 +416,16 @@ function evalMoodText(s) {
 function updateEngine(d, fen) {
   S.lines = d.lines;
   const top = d.lines[0];
+  const isBook = !!d.bookPick;
   const sc = top.score;
   const evEl = $("engineEval");
-  evEl.textContent = fmtScore(sc);
+  evEl.textContent = isBook ? "📖" : fmtScore(sc);
   const whiteAdv = sc.mate !== undefined ? sc.mate > 0 : sc.cp >= 0;
-  evEl.className = "engine-eval " + (sc.mate !== undefined ? "ev-mate" : whiteAdv ? "ev-w" : "ev-b") + (es ? " thinking" : "");
-  $("evalMood").textContent = evalMoodText(sc);
+  evEl.className = "engine-eval " + (isBook ? "" : sc.mate !== undefined ? "ev-mate" : whiteAdv ? "ev-w" : "ev-b") + (es && !isBook ? " thinking" : "");
+  $("evalMood").textContent = d.book ? `📖 ${d.book}` : isBook ? "📖 Opening book" : evalMoodText(sc);
   const chip = $("bestChip");
   if (top.san && top.san[0] && top.uci && top.uci[0]) {
-    chip.textContent = `★ ${top.san[0]}`;
+    chip.textContent = `${isBook ? "📖" : "★"} ${top.san[0]}`;
     chip.dataset.uci = top.uci[0];
     chip.classList.remove("hidden");
   } else {
@@ -432,9 +433,9 @@ function updateEngine(d, fen) {
   }
   const curD = d.depth ?? top.depth ?? 0;
   S.lastDepth = { depth: curD, done: false };
-  $("engineDepth").textContent = `depth ${curD}${SET.infinite ? " · ∞" : "/" + SET.depth}`;
+  $("engineDepth").textContent = isBook ? "book move" : `depth ${curD}${SET.infinite ? " · ∞" : "/" + SET.depth}`;
   $("engineNps").textContent = d.nps ? `· ${(d.nps / 1e6).toFixed(1)}M n/s` : "";
-  setBar(winWhite(sc, fenTurn(fen)), sc.mate !== undefined ? fmtScore(sc) : Math.abs(sc.cp / 100).toFixed(1));
+  if (!isBook) setBar(winWhite(sc, fenTurn(fen)), sc.mate !== undefined ? fmtScore(sc) : Math.abs(sc.cp / 100).toFixed(1));
   if (top.wdl) {
     const [w, dr, l] = top.wdl, t = w + dr + l || 1;
     const els = $("wdl").children;
@@ -766,11 +767,12 @@ function maybeAutoMove(d, fen) {
   if (fen !== curFen()) return;
   if (fenTurn(fen) !== myColor()) { cancelAutoMove("Waiting for your turn"); return; }
   if (autoMoveState.busy || fen === autoMoveState.lastFen || fen === autoMoveState.scheduledFen) return;
+  const isBook = !!d.bookPick;
   const depth = d.depth ?? (d.lines && d.lines[0] && d.lines[0].depth) ?? 0;
   const targetDepth = Math.max(1, Math.min(50, Number(SET.amDepth) || 12));
   const minDepth = SET.infinite ? targetDepth : Math.min(targetDepth, SET.depth);
-  if (!d.done && depth < minDepth) { updateAutoMoveUI(`Depth ${depth}/${minDepth}…`); return; }
-  const uci = d.lines && d.lines[0] && d.lines[0].uci && d.lines[0].uci[0];
+  if (!isBook && !d.done && depth < minDepth) { updateAutoMoveUI(`Depth ${depth}/${minDepth}…`); return; }
+  const uci = isBook ? d.bookPick.uci : (d.lines && d.lines[0] && d.lines[0].uci && d.lines[0].uci[0]);
   if (!uci || uci.length < 4) return;
   const lo = Math.max(0, Math.min(30, Number(SET.amMin) || 0));
   const hi = Math.max(lo, Math.min(30, Number(SET.amMax) || lo));
@@ -779,22 +781,22 @@ function maybeAutoMove(d, fen) {
   const targetAt = performance.now() + delayMs;
   const showWait = () => {
     const rem = Math.max(0, (targetAt - performance.now()) / 1000);
-    const mv = (S.lines[0] && S.lines[0].uci && S.lines[0].uci[0]) || uci;
-    updateAutoMoveUI(`Moving ${mv.slice(0, 2)}→${mv.slice(2, 4)} in ${rem.toFixed(1)}s…`);
+    const mv = isBook ? uci : ((S.lines[0] && S.lines[0].uci && S.lines[0].uci[0]) || uci);
+    updateAutoMoveUI(`${isBook ? "📖 " : "Moving "}${mv.slice(0, 2)}→${mv.slice(2, 4)} in ${rem.toFixed(1)}s…`);
   };
   if (delayMs >= 150) {
     showWait();
     autoMoveState.tickTimer = setInterval(showWait, 150);
   }
-  autoMoveState.timer = bgTimer.set(() => executeAutoMove(fen, uci), delayMs);
+  autoMoveState.timer = bgTimer.set(() => executeAutoMove(fen, uci, isBook), delayMs);
 }
-async function executeAutoMove(fen, fallbackUci) {
+async function executeAutoMove(fen, fallbackUci, lockBook = false) {
   clearInterval(autoMoveState.tickTimer);
   autoMoveState.timer = null; autoMoveState.tickTimer = null;
   autoMoveState.scheduledFen = null;
   if (!SET.autoMove || autoMoveState.busy || !capture || !capture.box) { updateAutoMoveUI(); return; }
   if (anyModal() || S.play || S.practice || fen !== curFen() || fenTurn(fen) !== myColor()) { updateAutoMoveUI(); return; }
-  const uci = (S.lines[0] && S.lines[0].uci && S.lines[0].uci[0]) || fallbackUci;
+  const uci = lockBook ? fallbackUci : ((S.lines[0] && S.lines[0].uci && S.lines[0].uci[0]) || fallbackUci);
   if (!uci || uci.length < 4) { updateAutoMoveUI(); return; }
   const [fx1, fy1] = sqToWinFrac(uci.slice(0, 2));
   const [fx2, fy2] = sqToWinFrac(uci.slice(2, 4));
@@ -1523,7 +1525,7 @@ function syncSettingsUI() {
   $("sLines").value = SET.lines; $("sLinesVal").textContent = SET.lines;
   $("sThreads").value = SET.threads; $("sThreadsVal").textContent = SET.threads;
   $("sHash").value = SET.hash;
-  $("sAuto").checked = SET.auto; $("sArrows").checked = SET.arrows; $("sOverlayShare").checked = SET.overlayShare; $("sBar").checked = SET.bar;
+  $("sAuto").checked = SET.auto; $("sBook").checked = SET.useBook; $("sArrows").checked = SET.arrows; $("sOverlayShare").checked = SET.overlayShare; $("sBar").checked = SET.bar;
   $("sOvBar").checked = SET.ovBar;
   $("sOvBarAnchor").value = SET.ovBarAnchor;
   $("sOvBarX").value = SET.ovBarX; $("sOvBarXVal").textContent = SET.ovBarX + "px";
@@ -1556,6 +1558,7 @@ bindSet("sLines", "lines", { live: true, after: reAnalyze });
 bindSet("sThreads", "threads", { live: true, after: pushCfg });
 bindSet("sHash", "hash", { after: pushCfg });
 bindSet("sAuto", "auto", { after: scheduleAnalysis });
+bindSet("sBook", "useBook", { after: scheduleAnalysis });
 bindSet("sArrows", "arrows", { after: drawArrows });
 bindSet("sOverlayShare", "overlayShare", { after: syncOverlay });
 bindSet("sOvBar", "ovBar", { after: syncOverlay });

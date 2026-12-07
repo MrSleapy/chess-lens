@@ -16,7 +16,11 @@ import chess.pgn
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # ------------------------------------------------------------------ openings
+from collections import Counter, defaultdict
+import random
+
 _BOOK = {}
+_BOOK_MOVES = defaultdict(Counter)
 _book_ready = threading.Event()
 
 
@@ -34,7 +38,9 @@ def _build_book():
                     for tok in pgn.split():
                         if tok[0].isdigit():
                             continue
-                        board.push_san(tok)
+                        epd = board.epd()
+                        mv = board.push_san(tok)
+                        _BOOK_MOVES[epd][mv.uci()] += 1
                 except ValueError:
                     continue
                 _BOOK[board.epd()] = f"{eco} {name}"
@@ -48,6 +54,31 @@ def opening_of(board):
     """Opening name if this exact position is a known opening position, else None."""
     _book_ready.wait(10)
     return _BOOK.get(board.epd())
+
+
+def book_moves(board, limit=3):
+    """Mainline opening book moves ranked by ECO variation frequency, plus a weighted pick."""
+    _book_ready.wait(10)
+    ctr = _BOOK_MOVES.get(board.epd())
+    if not ctr:
+        return [], None
+    ranked = []
+    for uci, cnt in ctr.most_common():
+        if cnt < 3:
+            break
+        try:
+            mv = chess.Move.from_uci(uci)
+        except ValueError:
+            continue
+        if mv in board.legal_moves:
+            ranked.append({"uci": uci, "san": board.san(mv), "weight": cnt})
+    if not ranked:
+        return [], None
+    top_w = ranked[0]["weight"]
+    mainlines = [m for m in ranked if m["weight"] >= max(3, top_w * 0.15)][:limit]
+    pool = [m for m in mainlines if m["weight"] >= max(3, top_w * 0.25)][:3] or [mainlines[0]]
+    pick = random.choices(pool, weights=[m["weight"] for m in pool], k=1)[0]
+    return mainlines, pick
 
 
 # ------------------------------------------------------------------ PGN collections

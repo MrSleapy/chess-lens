@@ -401,6 +401,7 @@ class Handler(SimpleHTTPRequestHandler):
         fen = q.get("fen", [chess.STARTING_FEN])[0]
         depth = int(q.get("depth", ["0"])[0])  # 0 = infinite
         multipv = max(1, min(int(q.get("multipv", ["3"])[0]), 8))
+        use_book = q.get("book", ["1"])[0] == "1"
         try:
             board = chess.Board(fen)
         except ValueError:
@@ -411,6 +412,24 @@ class Handler(SimpleHTTPRequestHandler):
         if board.is_game_over():
             self.sse({"done": True, "gameover": True, "lines": []})
             return
+        opening = extras.opening_of(board)
+        if use_book:
+            bmoves, bpick = extras.book_moves(board, limit=multipv)
+            if bmoves and bpick:
+                # Emit instant book move(s) immediately before Stockfish searches
+                ordered = [bpick] + [m for m in bmoves if m["uci"] != bpick["uci"]]
+                book_lines = [{
+                    "score": {"cp": 0},
+                    "san": [m["san"]],
+                    "uci": [m["uci"]],
+                    "depth": 0,
+                    "wdl": None,
+                    "book": True,
+                } for m in ordered[:multipv]]
+                try:
+                    self.sse({"book": opening, "bookPick": bpick, "depth": 0, "lines": book_lines})
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    return
         with eng.lock:
             if job != eng.job_id:
                 return
@@ -439,10 +458,10 @@ class Handler(SimpleHTTPRequestHandler):
                         if now - last_send > 0.12 and k == len(lines):
                             last_send = now
                             self.sse({"depth": info.get("depth"), "nps": info.get("nps"),
-                                      "nodes": info.get("nodes"),
+                                      "nodes": info.get("nodes"), "book": opening,
                                       "lines": [lines[i] for i in sorted(lines)]})
                 if job == eng.job_id:
-                    self.sse({"done": True, "lines": [lines[i] for i in sorted(lines)],
+                    self.sse({"done": True, "book": opening, "lines": [lines[i] for i in sorted(lines)],
                               "depth": max((l["depth"] or 0) for l in lines.values()) if lines else 0})
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass

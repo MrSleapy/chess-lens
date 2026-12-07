@@ -564,11 +564,9 @@ class Handler(SimpleHTTPRequestHandler):
         winsize_str = q.get("winsize", [""])[0]
         allow_print = (not watch) or force
         hwnd = int(q.get("hwnd", ["0"])[0])
-        # Only briefly exclude shareable overlay on manual/retry grabs (invisible on monitor, never uses PrintWindow)
-        hider = overlay.OVERLAY.hidden_from_capture if ((force or retry) and overlay.OVERLAY.in_capture()) else None
         try:
             img, win_size, cropped = extras.capture_window(
-                hwnd, box=box, allow_print=allow_print, crop_box=True, crop=want_crop, overlay_hider=hider
+                hwnd, box=box, allow_print=allow_print, crop_box=True, crop=want_crop
             )
             if cropped and winsize_str:
                 try:
@@ -576,7 +574,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if abs(win_size[0] - ew) > 4 or abs(win_size[1] - eh) > 4:
                         # window was resized: the saved box is stale, send the whole window to re-detect
                         img, win_size, cropped = extras.capture_window(
-                            hwnd, box=None, allow_print=allow_print, crop_box=True, crop=False, overlay_hider=hider)
+                            hwnd, box=None, allow_print=allow_print, crop_box=True, crop=False)
                 except Exception:
                     pass
         except ValueError as e:
@@ -591,6 +589,15 @@ class Handler(SimpleHTTPRequestHandler):
                     self.send_header("X-Moving", "1")  # board is mid-animation: poll again soon
                 self.end_headers()
                 return
+        # Shareable overlay is visible to BitBlt: re-grab one clean arrow-free frame right before sending to Vision
+        if overlay.OVERLAY.in_capture():
+            try:
+                img, win_size, cropped = extras.capture_window(
+                    hwnd, box=box if cropped else None, allow_print=allow_print,
+                    crop_box=True, crop=cropped, overlay_hider=overlay.OVERLAY.hidden_from_capture,
+                )
+            except Exception:
+                pass
         thumb = q.get("thumb", ["0"])[0] == "1"
         buf = io.BytesIO()
         if thumb:

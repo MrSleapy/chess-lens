@@ -18,6 +18,7 @@ if os.name == "nt":
     user32 = ctypes.windll.user32
     gdi32 = ctypes.windll.gdi32
     kernel32 = ctypes.windll.kernel32
+    dwmapi = ctypes.windll.dwmapi
 
     WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t)
 
@@ -110,6 +111,7 @@ if os.name == "nt":
 
     WM_APP_SYNC = 0x8001
     WM_APP_QUIT = 0x8002
+    WM_APP_AFFINITY = 0x8003
     WM_TIMER = 0x0113
     TIMER_ID = 1
 
@@ -224,6 +226,8 @@ if os.name == "nt":
             self._hwnd = None
             self._thread = None
             self._ready = threading.Event()
+            self._aff_ev = threading.Event()
+            self._aff_val = WDA_EXCLUDEFROMCAPTURE
             self._wndproc_ref = None
 
         def _ensure_started(self):
@@ -256,20 +260,33 @@ if os.name == "nt":
             i.e. a screen grab of the board would contain our own arrows."""
             return bool(self._hwnd and self._visible and self._applied_shareable)
 
+        def _set_affinity_sync(self, val):
+            if not self._hwnd:
+                return
+            self._aff_val = val
+            self._aff_ev.clear()
+            user32.PostMessageW(self._hwnd, WM_APP_AFFINITY, 0, 0)
+            self._aff_ev.wait(0.2)
+
         @contextlib.contextmanager
         def hidden_from_capture(self):
-            """Briefly exclude the overlay from capture (last resort for apps PrintWindow can't read)."""
-            hwnd = self._hwnd
-            if not hwnd:
+            """Briefly exclude the shareable overlay from capture on its owning thread (invisible on monitor)."""
+            if not self._hwnd:
                 yield
                 return
-            user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
+            self._set_affinity_sync(WDA_EXCLUDEFROMCAPTURE)
             try:
-                time.sleep(0.035)  # let DWM compose one frame without the overlay
+                try:
+                    dwmapi.DwmFlush()
+                    dwmapi.DwmFlush()
+                except Exception:
+                    time.sleep(0.035)
                 yield
             finally:
-                self._applied_shareable = None  # overlay thread restores the share setting
-                user32.PostMessageW(hwnd, WM_APP_SYNC, 0, 0)
+                with self._lock:
+                    share = self._state["shareable"]
+                self._applied_shareable = share
+                self._set_affinity_sync(0 if share else WDA_EXCLUDEFROMCAPTURE)
 
         def shutdown(self):
             if self._hwnd:
@@ -378,6 +395,10 @@ if os.name == "nt":
                         self._sync()
                     except Exception:
                         pass
+                    return 0
+                if msg == WM_APP_AFFINITY:
+                    user32.SetWindowDisplayAffinity(hwnd, self._aff_val)
+                    self._aff_ev.set()
                     return 0
                 if msg == WM_APP_QUIT:
                     user32.KillTimer(hwnd, TIMER_ID)

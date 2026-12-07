@@ -497,6 +497,51 @@ if os.name == "nt":
         _move_cursor_smooth(x2, y2, move_ms)
         time.sleep(0.06)
         _left_click()
+
+    def set_window_app_identity(hwnd, app_id, display_name, icon_path, relaunch_cmd):
+        """Set Windows taskbar jump-list name, icon, and relaunch command on a window HWND."""
+        class GUID(ctypes.Structure):
+            _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD),
+                        ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
+
+        class PROPERTYKEY(ctypes.Structure):
+            _fields_ = [("fmtid", GUID), ("pid", wintypes.DWORD)]
+
+        class PROPVARIANT(ctypes.Structure):
+            _fields_ = [
+                ("vt", wintypes.WORD), ("r1", wintypes.WORD),
+                ("r2", wintypes.WORD), ("r3", wintypes.WORD),
+                ("pwszVal", wintypes.LPWSTR), ("pad", ctypes.c_uint64),
+            ]
+
+        shell32 = ctypes.windll.shell32
+        shell32.SHGetPropertyStoreForWindow.argtypes = [wintypes.HWND, ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p)]
+        shell32.SHGetPropertyStoreForWindow.restype = ctypes.HRESULT
+
+        iid_ps = GUID(0x886D8EEB, 0x8CF2, 0x4446, (ctypes.c_ubyte * 8)(0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99))
+        fmt_aum = GUID(0x9F4C2855, 0x9F79, 0x4B39, (ctypes.c_ubyte * 8)(0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3))
+
+        store = ctypes.c_void_p()
+        hr = shell32.SHGetPropertyStoreForWindow(wintypes.HWND(int(hwnd)), ctypes.byref(iid_ps), ctypes.byref(store))
+        if hr != 0 or not store.value:
+            return False
+
+        vtable = ctypes.cast(ctypes.cast(store, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+        Release = ctypes.WINFUNCTYPE(wintypes.ULONG, ctypes.c_void_p)(vtable[2])
+        SetValue = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, ctypes.POINTER(PROPERTYKEY), ctypes.POINTER(PROPVARIANT))(vtable[6])
+        Commit = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p)(vtable[7])
+        try:
+            for pid, val in ((5, app_id), (4, display_name), (3, icon_path), (2, relaunch_cmd)):
+                if not val:
+                    continue
+                pk = PROPERTYKEY(fmt_aum, pid)
+                buf = ctypes.create_unicode_buffer(val)
+                pv = PROPVARIANT(31, 0, 0, 0, ctypes.cast(buf, wintypes.LPWSTR), 0)  # VT_LPWSTR = 31
+                SetValue(store, ctypes.byref(pk), ctypes.byref(pv))
+            Commit(store)
+            return True
+        finally:
+            Release(store)
 else:
     def list_windows():
         return []
@@ -506,3 +551,6 @@ else:
 
     def click_move(hwnd, fx1, fy1, fx2, fy2, move_ms=150):
         raise ValueError("Mouse control is only supported on Windows")
+
+    def set_window_app_identity(*a, **kw):
+        return False

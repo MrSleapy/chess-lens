@@ -732,18 +732,29 @@ def open_window(url, shared=False):
                                 min_size=(1040, 700), background_color="#16151a")
 
     def set_icon():
-        try:  # taskbar / title-bar icon (WinForms backend, must run on UI thread)
+        try:  # taskbar / title-bar icon + jump-list identity (WinForms UI thread)
             import clr  # noqa
             clr.AddReference("System.Drawing")
             from System import Action  # type: ignore
             from System.Drawing import Icon  # type: ignore
             ico = os.path.join(ROOT, "icon.ico")
-            if os.path.exists(ico) and win.native is not None:
-                ic = Icon(ico)
+            pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+            if not os.path.exists(pyw):
+                pyw = sys.executable
+            relaunch = f'"{pyw}" "{os.path.join(ROOT, "server.py")}"'
+            icon_res = f"{ico},0" if os.path.exists(ico) else ""
+
+            def apply_ui():
+                if os.path.exists(ico):
+                    win.native.Icon = Icon(ico)
+                hwnd = int(win.native.Handle.ToInt64())
+                extras.set_window_app_identity(hwnd, "ChessLens.App", "Chess Lens", icon_res, relaunch)
+
+            if win.native is not None:
                 if getattr(win.native, "InvokeRequired", False):
-                    win.native.BeginInvoke(Action(lambda: setattr(win.native, "Icon", ic)))
+                    win.native.BeginInvoke(Action(apply_ui))
                 else:
-                    win.native.Icon = ic
+                    apply_ui()
         except Exception:
             pass
     win.events.shown += set_icon

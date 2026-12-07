@@ -13,7 +13,7 @@ async function api(path, body) {
 
 // ------------------------------------------------------------------ settings
 const DEFAULTS = { depth: 22, infinite: false, lines: 3, threads: 0, hash: 256, auto: true, arrows: true, bar: true,
-  theme: "green", sound: true, revDepth: 14, elo: 1800, hideEval: true, me: "auto", autoReview: true, autoRecap: true, overlay: false, autoMove: false, amDepth: 12, amMin: 0.4, amMax: 1.5, amSpeedOn: false, amSpeed: 250, user: "", site: "chesscom" };
+  theme: "green", sound: true, revDepth: 14, elo: 1800, hideEval: true, me: "auto", autoReview: true, autoRecap: true, overlay: false, overlayShare: false, autoMove: false, amDepth: 12, amMin: 0.4, amMax: 1.5, amSpeedOn: false, amSpeed: 250, user: "", site: "chesscom" };
 let SET = { ...DEFAULTS };
 try { Object.assign(SET, JSON.parse(localStorage.getItem("chesslens_settings") || "{}")); } catch { }
 const saveSet = () => localStorage.setItem("chesslens_settings", JSON.stringify(SET));
@@ -668,7 +668,7 @@ function syncOverlay() {
   const active = !!SET.overlay && !!capture && !!capture.box && !engineHidden() && !anyModal() && S.moves.length === 0;
   let payload;
   if (!active || !S.lines.length) {
-    payload = { enabled: false, hwnd: 0, box: null, arrows: [] };
+    payload = { enabled: false, hwnd: 0, box: null, arrows: [], shareable: !!SET.overlayShare };
   } else {
     const { W, H, box } = capture.box;
     const normBox = [box.x / W, box.y / H, box.w / W, box.h / H];
@@ -682,7 +682,7 @@ function syncOverlay() {
       if (S.flipped) { i1 = 63 - i1; i2 = 63 - i2; }
       arrows.push({ c1: i1 % 8, r1: (i1 / 8) | 0, c2: i2 % 8, r2: (i2 / 8) | 0, rank });
     });
-    payload = { enabled: arrows.length > 0, hwnd: capture.hwnd, box: normBox, arrows };
+    payload = { enabled: arrows.length > 0, hwnd: capture.hwnd, box: normBox, arrows, shareable: !!SET.overlayShare };
   }
   const key = JSON.stringify(payload);
   if (key === lastOverlayKey) return;
@@ -1471,7 +1471,7 @@ function syncSettingsUI() {
   $("sLines").value = SET.lines; $("sLinesVal").textContent = SET.lines;
   $("sThreads").value = SET.threads; $("sThreadsVal").textContent = SET.threads;
   $("sHash").value = SET.hash;
-  $("sAuto").checked = SET.auto; $("sArrows").checked = SET.arrows; $("sBar").checked = SET.bar;
+  $("sAuto").checked = SET.auto; $("sArrows").checked = SET.arrows; $("sOverlayShare").checked = SET.overlayShare; $("sBar").checked = SET.bar;
   $("sTheme").value = SET.theme; $("sSound").checked = SET.sound;
   $("sRevDepth").value = SET.revDepth; $("sRevDepthVal").textContent = SET.revDepth;
   $("sElo").value = SET.elo; $("sEloVal").textContent = SET.elo >= 3190 ? "Max" : SET.elo;
@@ -1499,6 +1499,7 @@ bindSet("sThreads", "threads", { live: true, after: pushCfg });
 bindSet("sHash", "hash", { after: pushCfg });
 bindSet("sAuto", "auto", { after: scheduleAnalysis });
 bindSet("sArrows", "arrows", { after: drawArrows });
+bindSet("sOverlayShare", "overlayShare", { after: syncOverlay });
 bindSet("sBar", "bar", { after: renderBoard });
 bindSet("sTheme", "theme", { num: false });
 bindSet("sSound", "sound", { after: () => sound("move") });

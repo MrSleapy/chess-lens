@@ -213,10 +213,11 @@ if os.name == "nt":
     class ArrowOverlay:
         def __init__(self):
             self._lock = threading.Lock()
-            self._state = {"enabled": False, "hwnd": 0, "box": None, "arrows": [], "ver": 0}
+            self._state = {"enabled": False, "hwnd": 0, "box": None, "arrows": [], "shareable": False, "ver": 0}
             self._rendered_ver = -1
             self._rendered_size = (0, 0)
             self._last_rect = None
+            self._applied_shareable = None
             self._visible = False
             self._hwnd = None
             self._thread = None
@@ -231,7 +232,7 @@ if os.name == "nt":
             self._thread.start()
             self._ready.wait(2.0)
 
-        def update(self, enabled, target_hwnd=0, box=None, arrows=None):
+        def update(self, enabled, target_hwnd=0, box=None, arrows=None, shareable=False):
             enabled = bool(enabled)
             if enabled:
                 self._ensure_started()
@@ -240,6 +241,7 @@ if os.name == "nt":
                 self._state["hwnd"] = int(target_hwnd or 0)
                 self._state["box"] = tuple(float(v) for v in box) if box and len(box) == 4 else None
                 self._state["arrows"] = list(arrows or [])
+                self._state["shareable"] = bool(shareable)
                 self._state["ver"] += 1
             if self._hwnd:
                 user32.PostMessageW(self._hwnd, WM_APP_SYNC, 0, 0)
@@ -297,6 +299,9 @@ if os.name == "nt":
         def _sync(self):
             with self._lock:
                 st = dict(self._state)
+            if self._hwnd and st["shareable"] != self._applied_shareable:
+                user32.SetWindowDisplayAffinity(self._hwnd, 0 if st["shareable"] else WDA_EXCLUDEFROMCAPTURE)
+                self._applied_shareable = st["shareable"]
             if not st["enabled"] or not st["hwnd"] or not st["box"] or not st["arrows"]:
                 if self._visible:
                     user32.ShowWindow(self._hwnd, SW_HIDE)

@@ -385,6 +385,7 @@ class Handler(SimpleHTTPRequestHandler):
                     body.get("box"),
                     body.get("arrows"),
                     shareable=body.get("shareable", False),
+                    evalbar=body.get("evalbar"),
                 )
                 return self.send_json({"ok": True})
             return self.send_json({"error": "not found"}, 404)

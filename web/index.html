@@ -228,11 +228,25 @@
     <div class="set-group">
       <h3>Display</h3>
       <div class="set"><div><b>Best-move arrows</b></div><label class="switch"><input type="checkbox" id="sArrows"><span></span></label></div>
-      <div class="set"><div><b>Show overlay in screen share</b><div class="muted small">Off = hidden from Discord/OBS capture. On = visible in screen share.</div></div><label class="switch"><input type="checkbox" id="sOverlayShare"><span></span></label></div>
       <div class="set"><div><b>Eval bar</b></div><label class="switch"><input type="checkbox" id="sBar"><span></span></label></div>
       <div class="set"><div><b>Board theme</b></div>
         <select id="sTheme"><option value="green">Emerald</option><option value="brown">Classic Wood</option><option value="blue">Ice Blue</option><option value="gray">Slate</option><option value="purple">Royal Purple</option><option value="midnight">Midnight</option><option value="cyber">Neon Cyber</option></select></div>
       <div class="set"><div><b>Move sounds</b></div><label class="switch"><input type="checkbox" id="sSound"><span></span></label></div>
+    </div>
+    <div class="set-group">
+      <h3>Overlay</h3>
+      <div class="set"><div><b>Show overlay in screen share</b><div class="muted small">Off = hidden from Discord/OBS capture. On = visible in screen share.</div></div><label class="switch"><input type="checkbox" id="sOverlayShare"><span></span></label></div>
+      <div class="set"><div><b>Overlay eval bar</b><div class="muted small">Chess.com-style evaluation meter floating on your screen.</div></div><label class="switch"><input type="checkbox" id="sOvBar"><span></span></label></div>
+      <div class="set"><div><b>Eval bar position</b><div class="muted small">Where to anchor the floating eval bar.</div></div>
+        <select id="sOvBarAnchor"><option value="screen_left">Left of screen</option><option value="board_left">Left of board</option><option value="board_right">Right of board</option><option value="screen_right">Right of screen</option></select></div>
+      <div class="set"><div><b>Horizontal offset (X)</b><div class="muted small">Distance from the chosen edge (drag to preview live).</div></div>
+        <div class="set-ctl"><input type="range" id="sOvBarX" min="-150" max="600" step="2"><span class="val" id="sOvBarXVal"></span></div></div>
+      <div class="set"><div><b>Vertical position (Y)</b><div class="muted small">0% = top, 50% = centered, 100% = bottom.</div></div>
+        <div class="set-ctl"><input type="range" id="sOvBarY" min="0" max="100" step="1"><span class="val" id="sOvBarYVal"></span></div></div>
+      <div class="set"><div><b>Bar height</b></div>
+        <div class="set-ctl"><input type="range" id="sOvBarH" min="30" max="95" step="1"><span class="val" id="sOvBarHVal"></span></div></div>
+      <div class="set"><div><b>Bar width</b></div>
+        <div class="set-ctl"><input type="range" id="sOvBarW" min="20" max="48" step="2"><span class="val" id="sOvBarWVal"></span></div></div>
     </div>
     <div class="set-group">
       <h3>Game review &amp; play</h3>

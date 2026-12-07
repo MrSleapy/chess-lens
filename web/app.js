@@ -13,7 +13,7 @@ async function api(path, body) {
 
 // ------------------------------------------------------------------ settings
 const DEFAULTS = { depth: 22, infinite: false, lines: 3, threads: 0, hash: 256, auto: true, arrows: true, bar: true,
-  theme: "green", sound: true, revDepth: 14, elo: 1800, hideEval: true, me: "auto", autoReview: true, autoRecap: true, autoMove: false, amDepth: 12, amMin: 0.4, amMax: 1.5, amSpeedOn: false, amSpeed: 250, user: "", site: "chesscom" };
+  theme: "green", sound: true, revDepth: 14, elo: 1800, hideEval: true, me: "auto", autoReview: true, autoRecap: true, overlay: false, autoMove: false, amDepth: 12, amMin: 0.4, amMax: 1.5, amSpeedOn: false, amSpeed: 250, user: "", site: "chesscom" };
 let SET = { ...DEFAULTS };
 try { Object.assign(SET, JSON.parse(localStorage.getItem("chesslens_settings") || "{}")); } catch { }
 const saveSet = () => localStorage.setItem("chesslens_settings", JSON.stringify(SET));
@@ -71,7 +71,7 @@ function sound(kind) {
 
 // ------------------------------------------------------------------ sizing
 function resize() {
-  const h = innerHeight - 54 - 28 - 22 - 52;
+  const h = innerHeight - 56 - 28 - 30 - 52;
   const w = innerWidth - 36 - 380 - 18 - 36;
   const sq = Math.max(36, Math.floor(Math.min(h, w) / 8));
   document.documentElement.style.setProperty("--sq", sq + "px");
@@ -235,7 +235,13 @@ function renderAll() {
   $("branch").classList.toggle("hidden", !S.original);
   $("btnReview").disabled = !S.moves.length;
   $("navTurn").classList.toggle("hidden", S.moves.length > 0);
+  const turn = fenTurn(curFen());
   $("navTurnTxt").textContent = fenTurn(S.startFen) === "w" ? "White" : "Black";
+  const tp = $("turnPill");
+  if (tp) {
+    tp.classList.toggle("black", turn === "b");
+    $("turnPillTxt").textContent = turn === "w" ? "White to move" : "Black to move";
+  }
 }
 
 function renderTitle() {
@@ -263,7 +269,12 @@ function renderBanner() {
 function renderMoves() {
   const el = $("moves");
   if (!S.moves.length) {
-    el.innerHTML = `<div class="empty">No moves yet.<br>Load a game, press <b>Ctrl+V</b> with a screenshot or move list,<br>or just play moves on the board.</div>`;
+    el.innerHTML = `<div class="quick-grid">
+      <button class="quick-btn" data-qa="app"><span class="qi">🖥</span><b>Capture App</b><span>Live track Chrome, Roblox…</span></button>
+      <button class="quick-btn" data-qa="load"><span class="qi">⤓</span><b>Import Game</b><span>chess.com, Lichess or PGN</span></button>
+      <button class="quick-btn" data-qa="shot"><span class="qi">📷</span><b>Screenshot</b><span>Paste any board (Ctrl+V)</span></button>
+      <button class="quick-btn" data-qa="play"><span class="qi">⚔</span><b>Play Stockfish</b><span>Pick Elo and play now</span></button>
+    </div>`;
     return;
   }
   const startTurn = fenTurn(S.startFen), startNo = +S.startFen.split(" ")[5] || 1;
@@ -287,7 +298,16 @@ function renderMoves() {
   if (cur) cur.scrollIntoView({ block: "nearest" });
   else if (S.ply === 0) el.scrollTop = 0;
 }
-$("moves").addEventListener("click", e => { const m = e.target.closest(".m[data-ply]"); if (m) goTo(+m.dataset.ply); });
+$("moves").addEventListener("click", e => {
+  const q = e.target.closest(".quick-btn");
+  if (q) {
+    const map = { app: "btnApp", load: "btnLoad", shot: "btnShot", play: "btnPlay" };
+    if (map[q.dataset.qa]) $(map[q.dataset.qa]).click();
+    return;
+  }
+  const m = e.target.closest(".m[data-ply]");
+  if (m) goTo(+m.dataset.ply);
+});
 
 // ------------------------------------------------------------------ engine
 let es = null, anaTimer = null;
@@ -302,23 +322,32 @@ function scheduleAnalysis() {
   if (engineHidden()) {
     const hid = S.practice ? "🎯" : S.play && SET.hideEval ? "🙈" : "–";
     $("engineEval").textContent = hid;
-    $("engineDepth").textContent = S.practice ? "engine hidden – solve it yourself!" : S.play && SET.hideEval ? "eval hidden while playing" : "engine off";
+    $("engineEval").className = "engine-eval";
+    $("bestChip").classList.add("hidden");
+    $("evalMood").textContent = S.practice ? "Solve it yourself!" : S.play && SET.hideEval ? "Eval hidden while playing" : "Engine paused";
+    $("engineDepth").textContent = S.practice ? "practice mode" : S.play && SET.hideEval ? "playing vs SF" : "press Space to resume";
     $("engineNps").textContent = ""; $("lines").innerHTML = "";
     return;
   }
   if (S.pos && S.pos.status) {
     const st = S.pos.status;
     $("engineEval").textContent = st === "checkmate" ? (S.pos.turn === "w" ? "0-1" : "1-0") : "½-½";
+    $("engineEval").className = "engine-eval" + (st === "checkmate" ? " ev-mate" : "");
+    $("bestChip").classList.add("hidden");
+    $("evalMood").textContent = st === "checkmate" ? (S.pos.turn === "w" ? "Black wins by checkmate!" : "White wins by checkmate!") : "Game drawn";
     $("engineDepth").textContent = st; $("engineNps").textContent = ""; $("lines").innerHTML = "";
     setBar(st === "checkmate" ? (S.pos.turn === "w" ? 0 : 100) : 50, st === "checkmate" ? "#" : "½");
     return;
   }
   if (!SET.auto && !scheduleAnalysis.force) {
+    $("bestChip").classList.add("hidden");
+    $("evalMood").textContent = "Auto-analyze off";
     $("engineDepth").innerHTML = `<button class="btn small" id="goAnalyze">Analyze ▶</button>`;
     $("goAnalyze").onclick = () => { scheduleAnalysis.force = true; scheduleAnalysis(); scheduleAnalysis.force = false; };
     return;
   }
   $("engineEval").classList.add("thinking");
+  $("evalMood").textContent = "Analyzing…";
   $("engineDepth").textContent = "thinking…"; $("engineNps").textContent = "";
   $("lines").style.opacity = .35;
   anaTimer = setTimeout(startAnalysis, S.moves.length ? 90 : 0);
@@ -367,13 +396,38 @@ function setBar(win, label) {
   lab.textContent = label;
 }
 
+function evalMoodText(s) {
+  if (s.mate !== undefined) {
+    if (s.mate === 0) return "Checkmate!";
+    return `${s.mate > 0 ? "White" : "Black"} has mate in ${Math.abs(s.mate)}!`;
+  }
+  const a = Math.abs(s.cp), side = s.cp >= 0 ? "White" : "Black";
+  if (a < 35) return "Dead equal";
+  if (a < 110) return `${side} slightly better`;
+  if (a < 280) return `${side} is better`;
+  if (a < 550) return `${side} is winning`;
+  return `${side} is crushing!`;
+}
+
 function updateEngine(d, fen) {
   S.lines = d.lines;
   const top = d.lines[0];
-  $("engineEval").textContent = fmtScore(top.score);
-  $("engineDepth").textContent = `depth ${d.depth ?? top.depth}${SET.infinite ? " · ∞" : "/" + SET.depth}`;
-  $("engineNps").textContent = d.nps ? `${(d.nps / 1e6).toFixed(1)} M nodes/s` : "";
   const sc = top.score;
+  const evEl = $("engineEval");
+  evEl.textContent = fmtScore(sc);
+  const whiteAdv = sc.mate !== undefined ? sc.mate > 0 : sc.cp >= 0;
+  evEl.className = "engine-eval " + (sc.mate !== undefined ? "ev-mate" : whiteAdv ? "ev-w" : "ev-b") + (es ? " thinking" : "");
+  $("evalMood").textContent = evalMoodText(sc);
+  const chip = $("bestChip");
+  if (top.san && top.san[0] && top.uci && top.uci[0]) {
+    chip.textContent = `★ ${top.san[0]}`;
+    chip.dataset.uci = top.uci[0];
+    chip.classList.remove("hidden");
+  } else {
+    chip.classList.add("hidden");
+  }
+  $("engineDepth").textContent = `depth ${d.depth ?? top.depth}${SET.infinite ? " · ∞" : "/" + SET.depth}`;
+  $("engineNps").textContent = d.nps ? `· ${(d.nps / 1e6).toFixed(1)}M n/s` : "";
   setBar(winWhite(sc, fenTurn(fen)), sc.mate !== undefined ? fmtScore(sc) : Math.abs(sc.cp / 100).toFixed(1));
   if (top.wdl) {
     const [w, dr, l] = top.wdl, t = w + dr + l || 1;
@@ -407,10 +461,13 @@ $("lines").addEventListener("click", async e => {
   for (const u of seq) await makeMove(u);
 });
 
+$("bestChip").onclick = () => { const u = $("bestChip").dataset.uci; if (u) makeMove(u); };
+$("turnPill").onclick = () => { if (!S.moves.length) toggleTurn(); };
+
 function drawArrows() {
   const svg = $("arrows");
   const ans = S.answer ? [{ uci: [S.answer] }] : null;
-  if (!ans && (!SET.arrows || engineHidden() || !S.lines.length)) { svg.innerHTML = ""; return; }
+  if (!ans && (!SET.arrows || engineHidden() || !S.lines.length)) { svg.innerHTML = ""; syncOverlay(); return; }
   const pt = n => { let i = sqIdx(n); if (S.flipped) i = 63 - i; return [i % 8 + 0.5, ((i / 8) | 0) + 0.5]; };
   const colors = ["#3fbf5a", "#4a90e2", "#4a90e2", "#4a90e2", "#4a90e2"];
   const seen = new Set();
@@ -425,6 +482,7 @@ function drawArrows() {
       <polygon points="${x2},${y2} ${bx + px * head * .55},${by + py * head * .55} ${bx - px * head * .55},${by - py * head * .55}" fill="${colors[i]}"/></g>`;
   });
   svg.innerHTML = html;
+  syncOverlay();
 }
 
 $("engineOn").addEventListener("change", () => { if (!$("engineOn").checked) api("/api/stop").catch(() => { }); scheduleAnalysis(); });
@@ -460,10 +518,11 @@ async function loadGame(pgn, meColor) {
 }
 const myColorForLoad = () => (SET.me === "w" || SET.me === "b" ? SET.me : "w");
 
-function openModal(id) { document.querySelectorAll(".modal,.drawer").forEach(m => m.classList.add("hidden")); $(id).classList.remove("hidden"); }
+function openModal(id) { document.querySelectorAll(".modal,.drawer").forEach(m => m.classList.add("hidden")); $(id).classList.remove("hidden"); syncOverlay(); }
 function closeModals() {
   document.querySelectorAll(".modal,.drawer").forEach(m => m.classList.add("hidden"));
   if (autoRecap.on && !autoRecap.busy) scheduleAutoPoll(150);
+  syncOverlay();
 }
 const anyModal = () => [...document.querySelectorAll(".modal,.drawer")].find(m => !m.classList.contains("hidden"));
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = closeModals);
@@ -559,13 +618,17 @@ let capture = null; // { hwnd, title, exe, watchId, box }
 const autoRecap = { on: false, timer: null, busy: false, gen: 0, lastFen: null, lastBoard: null, lastChange: 0, lastRedetect: 0, retries: 0 };
 const autoMoveState = { busy: false, lastFen: null, scheduledFen: null, timer: null, tickTimer: null };
 
-function updateAutoMoveUI(msg) {
-  const tog = $("amToggle"), dp = $("amDepth"), mn = $("amMin"), mx = $("amMax"), st = $("amStatus");
+function updateAutoMoveUI(msg, kind) {
+  const tog = $("amToggle"), ov = $("amOverlay"), dp = $("amDepth"), mn = $("amMin"), mx = $("amMax"), st = $("amStatus");
   if (!tog) return;
   tog.checked = !!SET.autoMove;
+  if (ov) ov.checked = !!SET.overlay;
+  const ovBtn = $("btnOverlay");
+  if (ovBtn) ovBtn.classList.toggle("on", !!SET.overlay);
   if (document.activeElement !== dp) dp.value = SET.amDepth;
   if (document.activeElement !== mn) mn.value = SET.amMin;
   if (document.activeElement !== mx) mx.value = SET.amMax;
+  document.querySelectorAll(".am-pre").forEach(b => b.classList.toggle("on", +b.dataset.min === SET.amMin && +b.dataset.max === SET.amMax));
   const spOn = $("amSpeedOn"), sp = $("amSpeed"), spVal = $("amSpeedVal");
   if (spOn) {
     spOn.checked = !!SET.amSpeedOn;
@@ -573,12 +636,74 @@ function updateAutoMoveUI(msg) {
     sp.disabled = !SET.amSpeedOn;
     spVal.textContent = SET.amSpeedOn ? `${SET.amSpeed}ms` : "150ms (auto)";
   }
-  if (msg !== undefined) { st.textContent = msg; return; }
-  if (!SET.autoMove) st.textContent = "Off";
-  else if (!capture || !capture.box) st.textContent = "Pick an app first";
-  else if (fenTurn(curFen()) !== myColor()) st.textContent = "Waiting for your turn";
-  else st.textContent = "Ready";
+  const setSt = (txt, cls = "") => { st.textContent = txt; st.className = "am-status" + (cls ? " " + cls : ""); };
+  if (msg !== undefined) {
+    const inferred = kind || (/✓|Moving|Ready/.test(msg) ? "st-on" : /Depth|Thinking|Waiting/.test(msg) ? "st-wait" : /Off|Pick/.test(msg) ? "" : "st-err");
+    setSt(msg, inferred);
+    return;
+  }
+  if (!SET.autoMove) setSt("Off");
+  else if (!capture || !capture.box) setSt("Pick an app first", "st-wait");
+  else if (fenTurn(curFen()) !== myColor()) setSt("Waiting for your turn", "st-wait");
+  else setSt("Ready", "st-on");
 }
+
+// ------------------------------------------------------------------ live app arrow overlay
+let lastOverlayKey = "";
+function updateAppBadge() {
+  const badge = $("appBadge"), txt = $("appBadgeTxt");
+  if (!badge) return;
+  if (capture) {
+    const label = (capture.exe || capture.title || "App").replace(/\.exe$/i, "");
+    txt.textContent = label.charAt(0).toUpperCase() + label.slice(1);
+    badge.title = `Connected to “${capture.title}” — click to switch app`;
+    badge.classList.remove("hidden");
+  } else {
+    badge.classList.add("hidden");
+  }
+}
+if ($("appBadge")) $("appBadge").onclick = openAppPicker;
+
+function syncOverlay() {
+  const active = !!SET.overlay && !!capture && !!capture.box && !engineHidden() && !anyModal() && S.moves.length === 0;
+  let payload;
+  if (!active || !S.lines.length) {
+    payload = { enabled: false, hwnd: 0, box: null, arrows: [] };
+  } else {
+    const { W, H, box } = capture.box;
+    const normBox = [box.x / W, box.y / H, box.w / W, box.h / H];
+    const maxArrows = Math.min(2, Math.max(1, SET.lines));
+    const seen = new Set(), arrows = [];
+    S.lines.slice(0, maxArrows).forEach((ln, rank) => {
+      const u = ln.uci && ln.uci[0];
+      if (!u || u.length < 4 || seen.has(u.slice(0, 4))) return;
+      seen.add(u.slice(0, 4));
+      let i1 = sqIdx(u.slice(0, 2)), i2 = sqIdx(u.slice(2, 4));
+      if (S.flipped) { i1 = 63 - i1; i2 = 63 - i2; }
+      arrows.push({ c1: i1 % 8, r1: (i1 / 8) | 0, c2: i2 % 8, r2: (i2 / 8) | 0, rank });
+    });
+    payload = { enabled: arrows.length > 0, hwnd: capture.hwnd, box: normBox, arrows };
+  }
+  const key = JSON.stringify(payload);
+  if (key === lastOverlayKey) return;
+  lastOverlayKey = key;
+  api("/api/overlay", payload).catch(() => { });
+}
+
+function setOverlay(on, fromUser = true) {
+  SET.overlay = !!on;
+  saveSet();
+  updateAutoMoveUI();
+  if (SET.overlay && !capture && fromUser) {
+    toast("Pick the app window to show live arrows on 🎯", "", 3000);
+    openAppPicker();
+    return;
+  }
+  syncOverlay();
+  if (fromUser) toast(SET.overlay ? "Overlay ON – arrows float over your board 🎯" : "Overlay OFF", SET.overlay ? "ok" : "", 1800);
+}
+$("btnOverlay").onclick = () => setOverlay(!SET.overlay, true);
+$("amOverlay").onchange = () => setOverlay($("amOverlay").checked, true);
 function cancelAutoMove(msg) {
   clearTimeout(autoMoveState.timer);
   clearInterval(autoMoveState.tickTimer);
@@ -687,6 +812,7 @@ document.querySelectorAll(".am-pre").forEach(b => b.onclick = () => {
   saveSet();
   $("amMin").value = SET.amMin;
   $("amMax").value = SET.amMax;
+  updateAutoMoveUI();
 });
 
 function captureBoxParam() {
@@ -747,6 +873,9 @@ async function autoPollTick() {
   if (gen !== autoRecap.gen || !autoRecap.on) return;
   if (status === "closed") {
     setAutoRecap(false);
+    capture = null;
+    updateAppBadge();
+    syncOverlay();
     toast("App window closed – auto-recapture stopped", "", 3500);
     return;
   }
@@ -792,10 +921,12 @@ $("winGrid").onclick = async e => {
   autoRecap.lastFen = null; autoRecap.lastBoard = null; autoRecap.lastRedetect = 0;
   autoMoveState.lastFen = null;
   closeModals();
+  updateAppBadge();
   $("btnRecap").classList.remove("hidden"); $("btnRecapFix").classList.remove("hidden");
   $("btnRecap").title = `Grab the board again from “${capture.title}” (Ctrl+R)`;
   await captureNow();
   if (capture && SET.autoRecap) setAutoRecap(true);
+  syncOverlay();
 };
 $("btnRecap").onclick = async () => {
   await captureNow();
@@ -985,6 +1116,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "End") goTo(S.moves.length);
   else if (e.key.toLowerCase() === "f" && !e.ctrlKey) flip();
   else if (e.key.toLowerCase() === "t" && !e.ctrlKey) toggleTurn();
+  else if (e.key.toLowerCase() === "o" && !e.ctrlKey) setOverlay(!SET.overlay, true);
   else if (e.key === " ") { e.preventDefault(); $("engineOn").checked = !$("engineOn").checked; $("engineOn").dispatchEvent(new Event("change")); }
 });
 $("board").addEventListener("wheel", e => { if (anyModal()) return; e.preventDefault(); goTo(S.ply + (e.deltaY > 0 ? 1 : -1)); }, { passive: false });

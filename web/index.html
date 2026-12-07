@@ -7,24 +7,34 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="logo">♞</span> Chess Lens <span id="engineName" class="muted small"></span></div>
+  <div class="brand">
+    <span class="logo">♞</span>
+    <span>Chess Lens</span>
+    <span id="engineName" class="muted small"></span>
+    <span id="appBadge" class="app-badge hidden" title="Connected live app"><i class="live-dot"></i><span id="appBadgeTxt"></span></span>
+  </div>
   <div class="top-actions">
-    <button class="btn primary" id="btnLoad" title="Load / review a game: PGN, file, chess.com, lichess (Ctrl+O)">⤓ Load game</button>
-    <button class="btn" id="btnApp" title="Grab the board from an open app (browser, Roblox, ...)">🖥 From app</button>
-    <button class="btn hidden" id="btnRecap" title="Grab the board again from the same app (Ctrl+R)">⟳ Recapture</button>
-    <button class="btn icon hidden" id="btnRecapFix" title="Board read wrong? Check / fix the last grab (the fixed box is remembered for that app)">✎</button>
-    <button class="btn" id="btnShot" title="Read a position from a screenshot (or just press Ctrl+V)">📷 Screenshot</button>
-    <button class="btn" id="btnSetup" title="Set up any position by hand">✎ Set up</button>
-    <button class="btn" id="btnNew" title="Start position">↺ New</button>
-    <select id="meSel" class="me-sel" title="Which side are you? Used for board orientation, review and practice">
-      <option value="auto">I play: auto (bottom)</option><option value="w">I play: White</option><option value="b">I play: Black</option></select>
+    <button class="btn primary" id="btnApp" title="Grab and live-track the board from an open app (browser, Roblox, ...)">🖥 From app</button>
+    <button class="btn" id="btnOverlay" title="Show best-move arrows directly on top of the captured app (O)"><i class="live-dot"></i>🎯 Overlay</button>
+    <button class="btn hidden" id="btnRecap" title="Grab the board again from the same app (Ctrl+R)">⟳</button>
+    <button class="btn icon hidden" id="btnRecapFix" title="Board read wrong? Fix the green capture box (remembered per app)">✎</button>
+    <span class="top-sep"></span>
+    <button class="btn" id="btnLoad" title="Load / review a game: PGN, file, chess.com, lichess (Ctrl+O)">⤓ Load</button>
+    <button class="btn" id="btnShot" title="Read a position from a screenshot (or press Ctrl+V)">📷 Shot</button>
+    <button class="btn" id="btnSetup" title="Set up any position by hand">♟ Setup</button>
+    <button class="btn icon" id="btnNew" title="Reset to start position">↺</button>
+    <select id="meSel" class="me-sel" title="Which side are you? Used for board orientation, auto-move, review and practice">
+      <option value="auto">Side: Auto</option><option value="w">Side: White</option><option value="b">Side: Black</option></select>
     <button class="btn icon" id="btnSettings" title="Settings">⚙</button>
   </div>
 </header>
 
 <main class="layout">
   <section class="board-area">
-    <div class="game-title" id="gameTitle"></div>
+    <div class="board-head">
+      <div class="game-title" id="gameTitle"></div>
+      <span class="turn-pill" id="turnPill" title="Click or press T to switch side to move"><i class="t-dot"></i><span id="turnPillTxt">White to move</span></span>
+    </div>
     <div class="board-row">
       <div class="evalbar" id="evalbar"><div class="evalbar-fill" id="evalFill"></div><span class="evalbar-label" id="evalLabel">0.0</span></div>
       <div class="board-wrap" id="boardWrap">
@@ -49,9 +59,10 @@
       <div class="engine-head">
         <label class="switch" title="Engine on/off (Space)"><input type="checkbox" id="engineOn" checked><span></span></label>
         <div class="engine-eval" id="engineEval">–</div>
+        <button class="best-chip hidden" id="bestChip" title="Click to play Stockfish's top move"></button>
         <div class="engine-meta">
-          <div id="engineDepth" class="muted">depth –</div>
-          <div id="engineNps" class="muted small"></div>
+          <div id="evalMood" class="eval-mood">Ready</div>
+          <div class="muted small"><span id="engineDepth">depth –</span> <span id="engineNps"></span></div>
         </div>
         <div class="wdl" id="wdl" title="Win / Draw / Loss chances (White's view)"><i class="w"></i><i class="d"></i><i class="l"></i></div>
       </div>
@@ -76,22 +87,23 @@
 
     <div class="card automove-card" id="automoveCard">
       <div class="am-head">
-        <label class="switch" title="Auto-move Stockfish's best move with your mouse"><input type="checkbox" id="amToggle"><span></span></label>
-        <b>Auto-move</b>
-        <span class="muted small am-status" id="amStatus">Off</span>
+        <label class="am-tog" title="Auto-move Stockfish's best move with your mouse">
+          <span class="switch"><input type="checkbox" id="amToggle"><span></span></span>
+          <b>Auto-move</b>
+        </label>
+        <label class="am-tog" title="Show best-move arrows directly on top of the captured app (O)">
+          <span class="switch"><input type="checkbox" id="amOverlay"><span></span></span>
+          <b>Overlay</b>
+        </label>
+        <span class="am-status" id="amStatus">Off</span>
       </div>
       <div class="am-row">
-        <span class="muted small">Depth:</span>
-        <input type="number" class="am-num" id="amDepth" min="1" max="50" step="1" title="Stockfish depth required before auto-moving">
-        <span class="muted small">Delay:</span>
-        <input type="number" class="am-num" id="amMin" min="0" max="30" step="0.1" title="Minimum delay (seconds)">
-        <span class="muted small">–</span>
-        <input type="number" class="am-num" id="amMax" min="0" max="30" step="0.1" title="Maximum delay (seconds)">
-        <span class="muted small">s</span>
+        <div class="am-pill"><span class="muted small">Depth</span><input type="number" class="am-num" id="amDepth" min="1" max="50" step="1" title="Stockfish depth required before auto-moving"></div>
+        <div class="am-pill"><span class="muted small">Delay</span><input type="number" class="am-num" id="amMin" min="0" max="30" step="0.1" title="Minimum delay (seconds)"><span class="muted small">–</span><input type="number" class="am-num" id="amMax" min="0" max="30" step="0.1" title="Maximum delay (seconds)"><span class="muted small">s</span></div>
         <span class="grow"></span>
-        <button class="btn small am-pre" data-min="0.1" data-max="0.5" title="0.1 – 0.5s">Fast</button>
-        <button class="btn small am-pre" data-min="0.5" data-max="2.0" title="0.5 – 2.0s">Normal</button>
-        <button class="btn small am-pre" data-min="1.0" data-max="4.0" title="1.0 – 4.0s">Slow</button>
+        <button class="btn small am-pre" data-min="0.1" data-max="0.5" title="0.1 – 0.5s">⚡ Fast</button>
+        <button class="btn small am-pre" data-min="0.5" data-max="2.0" title="0.5 – 2.0s">♟ Normal</button>
+        <button class="btn small am-pre" data-min="1.0" data-max="4.0" title="1.0 – 4.0s">🧠 Slow</button>
       </div>
       <div class="am-row">
         <label class="chk" title="Customize mouse movement speed (when off, uses a steady 150ms glide)"><input type="checkbox" id="amSpeedOn"><span class="muted small">Mouse speed</span></label>
@@ -218,7 +230,7 @@
       <div class="set"><div><b>Best-move arrows</b></div><label class="switch"><input type="checkbox" id="sArrows"><span></span></label></div>
       <div class="set"><div><b>Eval bar</b></div><label class="switch"><input type="checkbox" id="sBar"><span></span></label></div>
       <div class="set"><div><b>Board theme</b></div>
-        <select id="sTheme"><option value="green">Green</option><option value="brown">Brown</option><option value="blue">Blue</option><option value="gray">Slate</option><option value="purple">Purple</option></select></div>
+        <select id="sTheme"><option value="green">Emerald</option><option value="brown">Classic Wood</option><option value="blue">Ice Blue</option><option value="gray">Slate</option><option value="purple">Royal Purple</option><option value="midnight">Midnight</option><option value="cyber">Neon Cyber</option></select></div>
       <div class="set"><div><b>Move sounds</b></div><label class="switch"><input type="checkbox" id="sSound"><span></span></label></div>
     </div>
     <div class="set-group">
@@ -236,7 +248,7 @@
       <div class="set"><div><b>Auto-recapture from app</b><div class="muted small">Automatically update the board when moves happen in the selected app window.</div></div>
         <label class="switch"><input type="checkbox" id="sAutoRecap"><span></span></label></div>
     </div>
-    <div class="muted small kb">Shortcuts: ← → Home End move · F flip · Space engine on/off · Ctrl+V paste screenshot/moves · Ctrl+O load · Esc close</div>
+    <div class="muted small kb">Shortcuts: ← → Home End move · F flip · T switch turn · O overlay · Space engine on/off · Ctrl+R recapture · Ctrl+V paste · Ctrl+O load · Esc close</div>
   </div>
 </div>
 

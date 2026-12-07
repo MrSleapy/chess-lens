@@ -23,6 +23,7 @@ import chess.pgn
 from PIL import Image, ImageChops
 
 import extras
+import overlay
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(ROOT, "web")
@@ -377,6 +378,14 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"ok": True})
             if path == "/api/matchmove":
                 return self.send_json(match_move(body.get("prevFen"), body.get("board"), body.get("unsure")))
+            if path == "/api/overlay":
+                overlay.OVERLAY.update(
+                    body.get("enabled", False),
+                    body.get("hwnd", 0),
+                    body.get("box"),
+                    body.get("arrows"),
+                )
+                return self.send_json({"ok": True})
             return self.send_json({"error": "not found"}, 404)
         except ValueError as e:
             return self.send_json({"error": str(e)}, 400)
@@ -768,6 +777,10 @@ def main():
     finally:
         global _SHUTTING_DOWN
         _SHUTTING_DOWN = True
+        try:
+            overlay.OVERLAY.shutdown()
+        except Exception:
+            pass
         try:
             srv.server_close()
         except Exception:

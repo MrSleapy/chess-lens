@@ -564,8 +564,8 @@ class Handler(SimpleHTTPRequestHandler):
         winsize_str = q.get("winsize", [""])[0]
         allow_print = (not watch) or force
         hwnd = int(q.get("hwnd", ["0"])[0])
-        # arrows shown in screen-share mode are visible to screen grabs: capture around them
-        hider = overlay.OVERLAY.hidden_from_capture if overlay.OVERLAY.in_capture() else None
+        # Only briefly exclude shareable overlay on manual/retry grabs (invisible on monitor, never uses PrintWindow)
+        hider = overlay.OVERLAY.hidden_from_capture if ((force or retry) and overlay.OVERLAY.in_capture()) else None
         try:
             img, win_size, cropped = extras.capture_window(
                 hwnd, box=box, allow_print=allow_print, crop_box=True, crop=want_crop, overlay_hider=hider

@@ -391,9 +391,16 @@ if os.name == "nt":
             y0 = max(0, min(h - 1, int(round(fy * h))))
             bw = max(8, min(w - x0, int(round(fw * w))))
             bh = max(8, min(h - y0, int(round(fh * h))))
+            if overlay_hider:
+                with overlay_hider():
+                    return _bitblt_screen(r.left + x0, r.top + y0, bw, bh), (w, h), True
             return _bitblt_screen(r.left + x0, r.top + y0, bw, bh), (w, h), True
         if not allow_print or _region_visible(hwnd_val, r, box):
-            img = _bitblt_screen(r.left, r.top, w, h)
+            if overlay_hider:
+                with overlay_hider():
+                    img = _bitblt_screen(r.left, r.top, w, h)
+            else:
+                img = _bitblt_screen(r.left, r.top, w, h)
         else:
             img = _print_window(hwnd, w, h)
             if not _not_black(img):  # some games (DirectX) print black: grab it from the screen instead

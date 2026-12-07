@@ -613,6 +613,23 @@ $("meSel").onchange = () => {
   if (SET.autoMove && S.lines.length) maybeAutoMove({ depth: SET.depth, done: true, lines: S.lines }, curFen());
 };
 
+// Unthrottled background timer (keeps polling/auto-move fast even when Chess Lens is behind fullscreen Roblox or minimized)
+const bgTimer = (() => {
+  try {
+    const w = new Worker(URL.createObjectURL(new Blob([
+      "const m=new Map();onmessage=e=>{const{id,ms}=e.data;if(ms==null){clearTimeout(m.get(id));m.delete(id);}else m.set(id,setTimeout(()=>{m.delete(id);postMessage(id);},ms));};"
+    ], { type: "text/javascript" })));
+    const cbs = new Map(); let seq = 0;
+    w.onmessage = e => { const fn = cbs.get(e.data); cbs.delete(e.data); if (fn) fn(); };
+    return {
+      set(fn, ms) { const id = ++seq; cbs.set(id, fn); w.postMessage({ id, ms }); return id; },
+      clear(id) { if (!id) return; cbs.delete(id); w.postMessage({ id }); },
+    };
+  } catch {
+    return { set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) };
+  }
+})();
+
 // ------------------------------------------------------------------ grab board from another app
 let capture = null; // { hwnd, title, exe, watchId, box }
 const autoRecap = { on: false, timer: null, busy: false, gen: 0, lastFen: null, lastBoard: null, lastChange: 0, lastRedetect: 0, retries: 0, cropFails: 0, lastWasCrop: false };
@@ -705,7 +722,7 @@ function setOverlay(on, fromUser = true) {
 $("btnOverlay").onclick = () => setOverlay(!SET.overlay, true);
 $("amOverlay").onchange = () => setOverlay($("amOverlay").checked, true);
 function cancelAutoMove(msg) {
-  clearTimeout(autoMoveState.timer);
+  bgTimer.clear(autoMoveState.timer);
   clearInterval(autoMoveState.tickTimer);
   autoMoveState.timer = null;
   autoMoveState.tickTimer = null;
@@ -746,7 +763,7 @@ function maybeAutoMove(d, fen) {
     showWait();
     autoMoveState.tickTimer = setInterval(showWait, 150);
   }
-  autoMoveState.timer = setTimeout(() => executeAutoMove(fen, uci), delayMs);
+  autoMoveState.timer = bgTimer.set(() => executeAutoMove(fen, uci), delayMs);
 }
 async function executeAutoMove(fen, fallbackUci) {
   clearInterval(autoMoveState.tickTimer);
@@ -836,15 +853,15 @@ function inferTurn(res, board, prevBoard) {
   return res.flipped ? "b" : "w";
 }
 function scheduleAutoPoll(delay) {
-  clearTimeout(autoRecap.timer);
+  bgTimer.clear(autoRecap.timer);
   autoRecap.timer = null;
   if (!autoRecap.on || !capture) return;
-  autoRecap.timer = setTimeout(autoPollTick, delay);
+  autoRecap.timer = bgTimer.set(autoPollTick, delay);
 }
 function setAutoRecap(on) {
   autoRecap.on = !!on && !!capture && !!SET.autoRecap;
   autoRecap.gen++;
-  clearTimeout(autoRecap.timer);
+  bgTimer.clear(autoRecap.timer);
   autoRecap.timer = null;
   if (autoRecap.on) {
     autoRecap.retries = 0;
@@ -855,7 +872,7 @@ function setAutoRecap(on) {
 async function autoPollTick() {
   const gen = autoRecap.gen;
   if (!autoRecap.on || !capture) return;
-  if (autoRecap.busy || document.hidden || anyModal() || S.play || S.practice) {
+  if (autoRecap.busy || anyModal() || S.play || S.practice) {
     scheduleAutoPoll(400);
     return;
   }
